@@ -39,9 +39,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Improve handling of authentication errors for JNDI provider
 * Skip ysoserial libraries that do not implement the required entry point instead of aborting the
   attack, so that a compatible library can still be used
+* Only retry payload generation with the next library when the previous one failed while
+  constructing the payload; any other failure, including an `Error`, stops resolution because
+  shared process state may already be modified
 * Set the thread context class loader to the ysoserial class loader while a payload is
   generated, so forks that resolve helper classes through it work correctly
 * Report the underlying cause when a ysoserial payload fails with an `InvocationTargetException`
+* Report every library that failed before the one that finally created the payload, instead of
+  discarding the earlier reasons on a successful fallback
+* Identify a configured library by its manifest version or, when it has none, by a SHA-256 prefix
+  of the jar, because none of the known forks declares an `Implementation-Version` and at least
+  one release tag is mutable
 * Ship the Y4er ysoserial fork in the Docker image and the Homebrew formula
 
 ### Fixed

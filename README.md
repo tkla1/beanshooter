@@ -86,7 +86,7 @@ The value in parentheses identifies the jar: the manifest version when the jar d
 SHA-256 prefix of the file. None of the well known forks declares an `Implementation-Version`, and at least one
 release tag has been moved in place, so the digest is what actually distinguishes two builds.
 
-Lines starting with `?` mean the payload list for that library could not be built. The library is still used;
+A `?` in a library's column means its payload list could not be built. The library is still used;
 the table is a convenience, not the source of truth for whether a gadget is available.
 
 *beanshooter* only relies on the stable ``ysoserial.payloads.ObjectPayload$Utils.makePayloadObject(String, String)``
