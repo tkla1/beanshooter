@@ -39,6 +39,8 @@ import eu.tneitzel.beanshooter.networking.StagerServer;
 import eu.tneitzel.beanshooter.plugin.PluginSystem;
 import eu.tneitzel.beanshooter.utils.DeserializationCanary;
 import eu.tneitzel.beanshooter.utils.Utils;
+import eu.tneitzel.beanshooter.utils.YsoRegistry;
+import eu.tneitzel.beanshooter.utils.YsoReporter;
 
 /**
  * The dispatcher class is responsible for dispatching the different beanshooter actions.
@@ -280,6 +282,17 @@ public class Dispatcher {
         Logger.lineBreak();
         Set<ObjectInstance> mbeans = enumHelper.enumMBeans();
         MBean.performEnumActions(mbeans);
+    }
+
+    /**
+     * Prints the payloads that are provided by the configured ysoserial libraries. The action
+     * does not contact a remote MBean server, so it can be used to decide which gadget to use
+     * before a target is even known.
+     */
+    public void yso()
+    {
+        YsoRegistry registry = YsoRegistry.getInstance();
+        YsoReporter.inventory(registry);
     }
 
     /**

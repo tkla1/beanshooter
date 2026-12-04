@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Jython2`, `Ceylon` and several `CommonsBeanutils` variants) and `CLASS:`/`FILE:` template commands.
   Its `Jackson1/2` and `Fastjson1/2` payloads do not work on JDK 15+, and it cannot generate
   `Spring1`/`Spring2` (shaded spring-core is too old) — use the frohoff jar for those.
+* Add support for configuring multiple ysoserial libraries at once. `--yso` can now be specified
+  repeatedly, and the requested payload is created with the first configured library that
+  provides the gadget. Failing libraries are skipped, so that the different capabilities of the
+  available forks can be combined.
+* Add `--yso-prefer` to try a specific library first while keeping fallback enabled
+* Add `--yso-no-fallback` to use only the first matching library
+* Add the `yso` action, which lists the payloads of all configured libraries without contacting
+  a target
 
 ### Changed
 
@@ -29,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Improve JNDI connector
 * Update GitHub workflows
 * Improve handling of authentication errors for JNDI provider
+* Skip ysoserial libraries that do not implement the required entry point instead of aborting the
+  attack, so that a compatible library can still be used
 * Set the thread context class loader to the ysoserial class loader while a payload is
   generated, so forks that resolve helper classes through it work correctly
 * Report the underlying cause when a ysoserial payload fails with an `InvocationTargetException`
@@ -38,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Fix the `BeanshooterPluginClass` attribute within the shipped plugin templates, which was
   still named `RmgPluginClass` and therefore prevented *beanshooter* from loading these plugins
+* Fix `--config`, which was silently ignored because the option value was looked up under the
+  wrong key. Custom configuration files, including their `yso=` setting, now take effect
 
 
 ## v4.1.0 - Mar 20, 2023

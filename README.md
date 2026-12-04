@@ -37,6 +37,45 @@ Prebuild packages for the development branch are created automatically and can b
 to your ``ysoserial.jar`` file as additional argument (e.g. ``--yso /opt/ysoserial.jar``) or you change the
 default path within the [beanshooter configuration file](./beanshooter/config.properties) before building the project.
 
+The ``--yso`` option can be specified multiple times to configure several *ysoserial* libraries at once:
+
+```
+$ beanshooter serial 10.0.0.1 9010 CommonsCollections6 'id' \
+      --yso /opt/ysoserial-frohoff.jar \
+      --yso /opt/ysoserial-y4er.jar \
+      --yso /opt/ysoserial-bishopfox.jar
+```
+
+*beanshooter* then creates the requested payload with the first configured library that contains the corresponding
+gadget. If that library fails to create the payload, the next matching library is tried. A library that does not
+provide the required entry point is skipped with a warning instead of aborting the attack. The library that was used
+is shown after the payload was created:
+
+```
+[+] 	Creating ysoserial payload... done. (y4er)
+```
+
+The following options control this behaviour:
+
+* ``--yso-prefer <id|index>`` — try the specified library first. Fallback to the other libraries stays enabled.
+* ``--yso-no-fallback`` — use only the first matching library and fail if it cannot create the payload.
+
+The ``yso`` action prints which payloads are provided by the configured libraries and does not contact a target:
+
+```
+$ beanshooter yso --yso /opt/ysoserial-frohoff.jar --yso /opt/ysoserial-y4er.jar
+
+[+] Configured ysoserial libraries:
+[+] 	ysoserial-0.0.6 /opt/ysoserial-frohoff.jar
+[+] 	y4er            /opt/ysoserial-y4er.jar
+[+]
+[+] PAYLOAD                                 ysoserial-0.0.6  y4er*
+[+] -------------------------------------------------------------------
+[+] AspectJWeaver                           +                +
+[+] Ceylon                                  -                +
+[+] CommonsCollections8                     -                +
+```
+
 *beanshooter* only relies on the stable ``ysoserial.payloads.ObjectPayload$Utils.makePayloadObject(String, String)``
 entry point, so any jar that provides it can be used. The original
 [frohoff](https://github.com/frohoff/ysoserial) jar and the [Y4er](https://github.com/Y4er/ysoserial) fork both do.
@@ -44,12 +83,17 @@ The Y4er fork adds ``CommonsCollections8``, ``CommonsCollections12``, ``Jython2`
 ``CommonsBeanutils`` variants, and supports ``CLASS:<name>``/``FILE:<path>`` template commands (those are resolved
 through the thread context class loader, which *beanshooter* sets while the payload is generated).
 Forks that renamed the package (e.g. *JYso*) or changed the method signature (e.g. *ysoserial-modified*) are **not**
-compatible.
+compatible and are skipped when several libraries are configured.
 
-The Y4er fork is not a strict superset in practice. It shades *spring-core* 3.2.3 and therefore cannot generate
-``Spring1``/``Spring2``, which the frohoff jar can. Its ``Jackson1/2`` and ``Fastjson1/2`` payloads also fail on JDK 15+
-(``BadAttributeValueExpException.val`` became a ``String``), and ``CommonsCollections12`` needs a JavaScript engine on
-the target. Use the frohoff jar if you need the Spring payloads.
+Because no fork is a strict superset of the others, configuring several libraries is usually worthwhile. The Y4er
+fork shades *spring-core* 3.2.3 and therefore cannot generate ``Spring1``/``Spring2``, which the frohoff jar can. Its
+``Jackson1/2`` and ``Fastjson1/2`` payloads fail on JDK 15+ (``BadAttributeValueExpException.val`` became a
+``String``), and ``CommonsCollections12`` needs a JavaScript engine on the target. In these cases *beanshooter* falls
+back to the next configured library automatically.
+
+The Y4er fork additionally embeds commands into generated Java source without escaping double quotes, so commands
+that contain a ``"`` fail to compile. Such libraries are marked with ``*`` in the ``yso`` output and are tried last
+when the command contains a double quote.
 
 *beanshooter* supports autocompletion for *bash* and *zsh*. To take advantage of autocompletion, you need to have the
 [completion-helpers](https://github.com/qtc-de/completion-helpers) project installed. If setup correctly, just
