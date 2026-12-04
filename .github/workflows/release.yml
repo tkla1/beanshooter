@@ -1,14 +1,20 @@
 name: release
 
-# Builds the beanshooter fat jar and, for tags, publishes it as a GitHub release.
+# Builds the beanshooter fat jar and publishes it as a GitHub release.
 #
-#   push a tag v*            -> build + create release with the jar attached
+#   push to master           -> build + publish release v<pom-version>-tk.1,
+#                               but only if that release does not already exist
+#                               (so merging a version bump cuts a release with
+#                               no manual tag; ordinary merges do nothing)
+#   push a tag v*            -> build + create/refresh a release for that tag
 #   Actions tab "Run workflow" -> build a ref and publish under the given tag
-#   push / pull request      -> build only, jar kept as a workflow artifact
+#   pull request / other push -> build only, jar kept as a workflow artifact
 #
 # The poms set project.build.outputTimestamp, so the jar is reproducible: the
-# same source gives the same sha256 every build, and the Homebrew formula in
-# Formula/beanshooter.rb only needs a new hash when the code changes.
+# same source gives the same sha256 every build. An already-published release is
+# never overwritten on a master push, so its asset and the Formula sha256 stay
+# in lockstep. Bumping the pom version (in a PR) is what cuts the next release;
+# update the Formula url/sha256 in that same PR (the build prints the new hash).
 
 on:
   push:
@@ -55,6 +61,7 @@ jobs:
 
     outputs:
       sha256: ${{ steps.hash.outputs.sha256 }}
+      version: ${{ steps.hash.outputs.version }}
 
     steps:
       - name: Checkout
@@ -85,7 +92,9 @@ jobs:
         run: |
           jar=$(ls target/beanshooter-*-jar-with-dependencies.jar)
           sum=$(sha256sum "$jar" | cut -d' ' -f1)
+          version=$(basename "$jar" | sed -E 's/^beanshooter-(.*)-jar-with-dependencies\.jar$/\1/')
           echo "sha256=$sum" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           formula=$(sed -nE 's/^ *sha256 "([0-9a-f]{64})".*/\1/p' Formula/beanshooter.rb 2>/dev/null | head -1)
           {
             echo "### beanshooter jar"
@@ -108,7 +117,10 @@ jobs:
 
   release:
     needs: build
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/v') ||
+      github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
 
     steps:
@@ -120,11 +132,39 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || github.ref_name }}
-          TARGET: ${{ inputs.ref || github.sha }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_REF: ${{ inputs.ref }}
+          VERSION: ${{ needs.build.outputs.version }}
           SHA256: ${{ needs.build.outputs.sha256 }}
-          PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.prerelease) || contains(github.ref_name, '-') }}
         run: |
+          set -euo pipefail
+
+          # Resolve the release tag from the trigger.
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"; TARGET="${INPUT_REF:-$GITHUB_SHA}"
+          elif [[ "$REF" == refs/tags/* ]]; then
+            TAG="$REF_NAME"; TARGET="$GITHUB_SHA"
+          else
+            # automatic release on master push
+            TAG="v${VERSION}-tk.1"; TARGET="$GITHUB_SHA"
+          fi
+
+          exists=false
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exists=true
+          fi
+
+          # An automatic master push must never overwrite a published release:
+          # that would change a jar the Formula already pins. Only a version bump
+          # (new tag) cuts a new release here.
+          if [ "$EVENT" = "push" ] && [[ "$REF" == refs/heads/* ]] && [ "$exists" = true ]; then
+            echo "Release $TAG already exists; nothing to publish for this master push."
+            exit 0
+          fi
+
           jar=$(ls beanshooter-*-jar-with-dependencies.jar)
           notes="Prebuilt beanshooter jar (JDK 8 build, reproducible).
 
@@ -132,9 +172,10 @@ jobs:
 
           Homebrew: \`brew tap tkla1/beanshooter https://github.com/tkla1/beanshooter && brew install tkla1/beanshooter/beanshooter\`"
           flags=()
-          [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
+          [[ "$TAG" == *-* ]] && flags+=(--prerelease)
 
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if [ "$exists" = true ]; then
+            # tag push or manual dispatch refreshing an existing release
             gh release upload "$TAG" "$jar" --clobber --repo "$GITHUB_REPOSITORY"
             gh release edit "$TAG" --notes "$notes" --repo "$GITHUB_REPOSITORY"
           else
