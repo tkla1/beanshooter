@@ -58,7 +58,13 @@ is shown after the payload was created:
 The following options control this behaviour:
 
 * ``--yso-prefer <id|index>`` — try the specified library first. Fallback to the other libraries stays enabled.
+  The index refers to the configured order (the order shown by ``beanshooter yso``), not to the subset that
+  provides the requested gadget.
 * ``--yso-no-fallback`` — use only the first matching library and fail if it cannot create the payload.
+
+Each occurrence also accepts a comma separated list, and the configuration file may set ``yso`` the same way
+(``yso=/opt/a.jar,/opt/b.jar``). A value containing a comma is treated as a single path while that path exists,
+so a Windows directory such as ``C:\tools,libs`` does not need escaping.
 
 The ``yso`` action prints which payloads are provided by the configured libraries and does not contact a target:
 
@@ -66,8 +72,8 @@ The ``yso`` action prints which payloads are provided by the configured librarie
 $ beanshooter yso --yso /opt/ysoserial-frohoff.jar --yso /opt/ysoserial-y4er.jar
 
 [+] Configured ysoserial libraries:
-[+] 	ysoserial-0.0.6 /opt/ysoserial-frohoff.jar
-[+] 	y4er            /opt/ysoserial-y4er.jar
+[+] 	ysoserial-0.0.6 (2c9bddd6a1a4) /opt/ysoserial-frohoff.jar
+[+] 	y4er (da275420fa99)            /opt/ysoserial-y4er.jar
 [+]
 [+] PAYLOAD                                 ysoserial-0.0.6  y4er*
 [+] -------------------------------------------------------------------
@@ -75,6 +81,13 @@ $ beanshooter yso --yso /opt/ysoserial-frohoff.jar --yso /opt/ysoserial-y4er.jar
 [+] Ceylon                                  -                +
 [+] CommonsCollections8                     -                +
 ```
+
+The value in parentheses identifies the jar: the manifest version when the jar declares one, and otherwise a
+SHA-256 prefix of the file. None of the well known forks declares an `Implementation-Version`, and at least one
+release tag has been moved in place, so the digest is what actually distinguishes two builds.
+
+Lines starting with `?` mean the payload list for that library could not be built. The library is still used;
+the table is a convenience, not the source of truth for whether a gadget is available.
 
 *beanshooter* only relies on the stable ``ysoserial.payloads.ObjectPayload$Utils.makePayloadObject(String, String)``
 entry point, so any jar that provides it can be used. The original
