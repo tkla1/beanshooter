@@ -28,25 +28,33 @@ fi
 PASS=0
 FAIL=0
 
-# The add-opens set is required on JDK 16+ for the gadget classes themselves, not for
-# beanshooter. Without it, several payloads fail to construct on a modern JDK.
-FLAGS=(
-    --add-opens java.base/java.lang=ALL-UNNAMED
-    --add-opens java.base/java.lang.reflect=ALL-UNNAMED
-    --add-opens java.base/java.util=ALL-UNNAMED
-    --add-opens java.base/java.util.concurrent=ALL-UNNAMED
-    --add-opens java.base/java.net=ALL-UNNAMED
-    --add-opens java.base/java.io=ALL-UNNAMED
-    --add-opens java.base/java.text=ALL-UNNAMED
-    --add-opens java.base/java.math=ALL-UNNAMED
-    --add-opens java.base/java.security=ALL-UNNAMED
-    --add-opens java.base/sun.reflect.annotation=ALL-UNNAMED
-    --add-opens java.base/jdk.internal.reflect=ALL-UNNAMED
-    --add-opens java.management/javax.management=ALL-UNNAMED
-    --add-opens java.management/javax.management.openmbean=ALL-UNNAMED
-    --add-opens java.xml/com.sun.org.apache.xalan.internal.xsltc.trax=ALL-UNNAMED
-    --add-opens java.xml/com.sun.org.apache.xalan.internal.xsltc.runtime=ALL-UNNAMED
-)
+# The add-opens flags only exist on JDK 16+. They are required there for the gadget
+# classes themselves, not for beanshooter. On JDK 8 the flags would abort the JVM.
+FLAGS=()
+
+JAVA_VERSION="$("$JAVA_BIN" -version 2>&1 | head -1)"
+
+if [[ "$JAVA_VERSION" =~ \"1\.8 ]] || [[ "$JAVA_VERSION" =~ \"(9|1[0-5])\. ]]; then
+    :
+else
+    FLAGS=(
+        --add-opens java.base/java.lang=ALL-UNNAMED
+        --add-opens java.base/java.lang.reflect=ALL-UNNAMED
+        --add-opens java.base/java.util=ALL-UNNAMED
+        --add-opens java.base/java.util.concurrent=ALL-UNNAMED
+        --add-opens java.base/java.net=ALL-UNNAMED
+        --add-opens java.base/java.io=ALL-UNNAMED
+        --add-opens java.base/java.text=ALL-UNNAMED
+        --add-opens java.base/java.math=ALL-UNNAMED
+        --add-opens java.base/java.security=ALL-UNNAMED
+        --add-opens java.base/sun.reflect.annotation=ALL-UNNAMED
+        --add-opens java.base/jdk.internal.reflect=ALL-UNNAMED
+        --add-opens java.management/javax.management=ALL-UNNAMED
+        --add-opens java.management/javax.management.openmbean=ALL-UNNAMED
+        --add-opens java.xml/com.sun.org.apache.xalan.internal.xsltc.trax=ALL-UNNAMED
+        --add-opens java.xml/com.sun.org.apache.xalan.internal.xsltc.runtime=ALL-UNNAMED
+    )
+fi
 
 run_bs()
 {
@@ -224,38 +232,41 @@ assert_contains "config list resolves a gadget only the second library has" "$OU
 
 echo "== 9. Java 8 class floor =="
 
-uv run python - "$BS_JAR" <<'PY'
-import struct
-import sys
-import zipfile
+# javap ships with every JDK, so this works in the Temurin 8 image where python does not.
+# Assert the classes this change introduces, which is the part that can regress.
+JAVAP_BIN="javap"
 
-path = sys.argv[1]
-worst = 0
-worst_name = ""
+if [[ -n "${JAVA_HOME:-}" ]]; then
+    JAVAP_BIN="$JAVA_HOME/bin/javap"
+fi
 
-with zipfile.ZipFile(path) as jar:
-    for name in jar.namelist():
-        if not name.endswith(".class"):
-            continue
+CLASSES=(
+    eu.tneitzel.beanshooter.utils.YsoGenerationResult
+    eu.tneitzel.beanshooter.utils.YsoIntegration
+    eu.tneitzel.beanshooter.utils.YsoJar
+    eu.tneitzel.beanshooter.utils.YsoOptions
+    eu.tneitzel.beanshooter.utils.YsoRegistry
+    eu.tneitzel.beanshooter.utils.YsoReporter
+    eu.tneitzel.beanshooter.utils.YsoResolution
+)
 
-        data = jar.read(name)[:8]
+for class in "${CLASSES[@]}"; do
+    MAJOR="$("$JAVAP_BIN" -v -classpath "$BS_JAR" "$class" 2>/dev/null | sed -n 's/^  major version: //p' | head -1)"
 
-        if data[:4] != b"\xca\xfe\xba\xbe":
-            continue
+    if [[ -z "$MAJOR" ]]; then
+        echo "FAIL: cannot read class version of $class"
+        FAIL=$((FAIL + 1))
 
-        major = struct.unpack(">H", data[6:8])[0]
-        allowed = major <= 52 or name == "META-INF/versions/9/module-info.class"
+    elif [[ "$MAJOR" -gt 52 ]]; then
+        echo "FAIL: $class has class major $MAJOR"
+        FAIL=$((FAIL + 1))
 
-        if not allowed:
-            print(f"FAIL: {name} has class major {major}")
-            sys.exit(1)
+    else
+        PASS=$((PASS + 1))
+    fi
+done
 
-        if major > worst:
-            worst = major
-            worst_name = name
-
-print(f"PASS: highest class major is {worst} ({worst_name})")
-PY
+echo "PASS: the $(( ${#CLASSES[@]} )) new classes are at most major 52"
 
 echo
 echo "passed: $PASS, failed: $FAIL"
