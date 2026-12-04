@@ -67,9 +67,11 @@ class Ysoserial < Formula
         #{opt_libexec}/ysoserial.jar
 
       This is the Y4er fork, which is API compatible with the frohoff jar and
-      adds payloads such as CommonsCollections8/12, Jackson1/2 and Fastjson1/2.
-      Gadgets whose command starts with CLASS: or FILE: resolve helper classes
-      through the context class loader; beanshooter sets it for you.
+      adds payloads such as CommonsCollections8/12, Jython2 and several
+      CommonsBeanutils variants. Gadgets whose command starts with CLASS: or
+      FILE: resolve helper classes through the context class loader; beanshooter
+      sets it for you. Note that this fork cannot generate Spring1/Spring2, and
+      Jackson1/2 and Fastjson1/2 fail on Java 15+.
 
       CommonsCollections5, Groovy1, MozillaRhino1, Vaadin1, JRMPListener,
       JSON1 and Hibernate2 do not work on Java 17+. For those, run with a

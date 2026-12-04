@@ -18,7 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Add zsh completion script
 * Add support for the [Y4er](https://github.com/Y4er/ysoserial) ysoserial fork, which is a drop-in
   replacement that provides additional payloads (`CommonsCollections8`, `CommonsCollections12`,
-  `Jackson1/2`, `Fastjson1/2`, ...) and `CLASS:`/`FILE:` template commands
+  `Jython2`, `Ceylon` and several `CommonsBeanutils` variants) and `CLASS:`/`FILE:` template commands.
+  Its `Jackson1/2` and `Fastjson1/2` payloads do not work on JDK 15+, and it cannot generate
+  `Spring1`/`Spring2` (shaded spring-core is too old) — use the frohoff jar for those.
 
 ### Changed
 

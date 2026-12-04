@@ -38,11 +38,18 @@ to your ``ysoserial.jar`` file as additional argument (e.g. ``--yso /opt/ysoseri
 default path within the [beanshooter configuration file](./beanshooter/config.properties) before building the project.
 
 *beanshooter* only relies on the stable ``ysoserial.payloads.ObjectPayload$Utils.makePayloadObject(String, String)``
-entry point, so any jar that provides it can be used. This includes the original
-[frohoff](https://github.com/frohoff/ysoserial) jar and the [Y4er](https://github.com/Y4er/ysoserial) fork, which is a
-drop-in replacement with a larger payload set (e.g. ``CommonsCollections8``, ``CommonsCollections12``, ``Jackson1/2``,
-``Fastjson1/2``) and support for ``CLASS:<name>``/``FILE:<path>`` template commands. Forks that renamed the package
-(e.g. *JYso*) or changed the method signature (e.g. *ysoserial-modified*) are **not** compatible.
+entry point, so any jar that provides it can be used. The original
+[frohoff](https://github.com/frohoff/ysoserial) jar and the [Y4er](https://github.com/Y4er/ysoserial) fork both do.
+The Y4er fork adds ``CommonsCollections8``, ``CommonsCollections12``, ``Jython2``, ``Ceylon`` and several
+``CommonsBeanutils`` variants, and supports ``CLASS:<name>``/``FILE:<path>`` template commands (those are resolved
+through the thread context class loader, which *beanshooter* sets while the payload is generated).
+Forks that renamed the package (e.g. *JYso*) or changed the method signature (e.g. *ysoserial-modified*) are **not**
+compatible.
+
+The Y4er fork is not a strict superset in practice. It shades *spring-core* 3.2.3 and therefore cannot generate
+``Spring1``/``Spring2``, which the frohoff jar can. Its ``Jackson1/2`` and ``Fastjson1/2`` payloads also fail on JDK 15+
+(``BadAttributeValueExpException.val`` became a ``String``), and ``CommonsCollections12`` needs a JavaScript engine on
+the target. Use the frohoff jar if you need the Spring payloads.
 
 *beanshooter* supports autocompletion for *bash* and *zsh*. To take advantage of autocompletion, you need to have the
 [completion-helpers](https://github.com/qtc-de/completion-helpers) project installed. If setup correctly, just
