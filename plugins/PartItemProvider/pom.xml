@@ -36,7 +36,7 @@
                     <archive>
                         <manifestEntries>
                             <Built-By>Tobias Neitzel (@qtc_de)</Built-By>
-                            <RmgPluginClass>eu.tneitzel.beanshooter.plugin.PartItemProvider</RmgPluginClass>
+                            <BeanshooterPluginClass>eu.tneitzel.beanshooter.plugin.PartItemProvider</BeanshooterPluginClass>
                         </manifestEntries>
                     </archive>
                     <descriptorRefs>

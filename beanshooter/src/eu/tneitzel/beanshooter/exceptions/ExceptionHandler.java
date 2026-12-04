@@ -611,6 +611,21 @@ public class ExceptionHandler {
         Utils.exit();
     }
 
+    /**
+     * Prints a diagnostic for a ysoserial jar that exists, but does not implement the
+     * API beanshooter relies on. The two common causes are a fork that renamed the
+     * package and a fork that changed the makePayloadObject signature.
+     *
+     * @param reason detailed description of the missing API element
+     */
+    public static void ysoNotCompatible(String reason)
+    {
+        Logger.eprintlnMixedBlue("The specified ysoserial library is not compatible with beanshooter:", reason);
+        Logger.eprintlnMixedYellow("beanshooter requires", "ysoserial.payloads.ObjectPayload$Utils", "with a");
+        Logger.eprintlnMixedYellow("method", "makePayloadObject(String, String)", ".");
+        Logger.eprintlnPlainBlue("Use the original frohoff ysoserial or a fork that keeps this API (e.g. Y4er/ysoserial).");
+    }
+
     public static void deserialClassNotFound(ClassNotFoundException e)
     {
         if( e.getMessage().contains("DeserializationCanary") ) {

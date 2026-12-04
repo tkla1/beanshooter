@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Add template plugin
 * Add *beanshooter* to maven central
 * Add zsh completion script
+* Add support for the [Y4er](https://github.com/Y4er/ysoserial) ysoserial fork, which is a drop-in
+  replacement that provides additional payloads (`CommonsCollections8`, `CommonsCollections12`,
+  `Jackson1/2`, `Fastjson1/2`, ...) and `CLASS:`/`FILE:` template commands
 
 ### Changed
 
@@ -24,6 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Improve JNDI connector
 * Update GitHub workflows
 * Improve handling of authentication errors for JNDI provider
+* Set the thread context class loader to the ysoserial class loader while a payload is
+  generated, so forks that resolve helper classes through it work correctly
+* Report the underlying cause when a ysoserial payload fails with an `InvocationTargetException`
+* Ship the Y4er ysoserial fork in the Docker image and the Homebrew formula
+
+### Fixed
+
+* Fix the `BeanshooterPluginClass` attribute within the shipped plugin templates, which was
+  still named `RmgPluginClass` and therefore prevented *beanshooter* from loading these plugins
 
 
 ## v4.1.0 - Mar 20, 2023

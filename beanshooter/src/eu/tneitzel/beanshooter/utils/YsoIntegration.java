@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.Serializable;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -75,6 +76,12 @@ public class YsoIntegration
      * If the requested gadget is contained within templateGadgets, we create the gadget on our own (of course
      * still with the help of the ysoserial source code - copy and paste).
      *
+     * While the ysoserial method is invoked, the context class loader of the current thread is set to the
+     * class loader that was created around the ysoserial jar. Some ysoserial forks (e.g. y4er/ysoserial)
+     * resolve additional helper classes through the context class loader. Without setting it, gadgets that
+     * rely on this behavior fail with a ClassNotFoundException even though the classes are present in the
+     * jar. The previous context class loader is restored afterwards.
+     *
      * @param gadget name of the desired gadget
      * @param command command specification for the desired gadget
      * @return ysoserial gadget
@@ -91,18 +98,64 @@ public class YsoIntegration
         try
         {
             URLClassLoader ucl = getClassLoader();
-
-            Class<?> yso = Class.forName("ysoserial.payloads.ObjectPayload$Utils", true, ucl);
-            Method method = yso.getDeclaredMethod("makePayloadObject", new Class[] {String.class, String.class});
+            Thread currentThread = Thread.currentThread();
+            ClassLoader previousClassLoader = currentThread.getContextClassLoader();
 
             Logger.print("Creating ysoserial payload...");
-            ysoPayload = method.invoke(null, new Object[] {gadget, command});
+
+            Class<?> yso;
+            Method method;
+
+            try
+            {
+                yso = Class.forName("ysoserial.payloads.ObjectPayload$Utils", true, ucl);
+            }
+
+            catch (ClassNotFoundException e)
+            {
+                Logger.printlnPlain(" failed.");
+                ExceptionHandler.ysoNotCompatible("ysoserial.payloads.ObjectPayload$Utils is missing.");
+                Utils.exit(e);
+                return null;
+            }
+
+            try
+            {
+                method = yso.getDeclaredMethod("makePayloadObject", new Class[] {String.class, String.class});
+            }
+
+            catch (NoSuchMethodException e)
+            {
+                Logger.printlnPlain(" failed.");
+                ExceptionHandler.ysoNotCompatible("makePayloadObject(String, String) is missing.");
+                Utils.exit(e);
+                return null;
+            }
+
+            try
+            {
+                currentThread.setContextClassLoader(ucl);
+                ysoPayload = method.invoke(null, new Object[] {gadget, command});
+            }
+
+            finally
+            {
+                currentThread.setContextClassLoader(previousClassLoader);
+            }
         }
 
         catch( Exception  e)
         {
             Logger.printlnPlain(" failed.");
             Logger.eprintlnMixedYellow("Caught unexpected", e.getClass().getName(), "during gadget generation.");
+
+            Throwable cause = (e instanceof InvocationTargetException && e.getCause() != null) ? e.getCause() : null;
+
+            if (cause != null)
+            {
+                Logger.eprintlnMixedYellow("The ysoserial payload reported:", cause.getClass().getName(), cause.getMessage());
+            }
+
             Logger.eprintMixedBlue("You probably specified", "a wrong gadget name", "or an ");
             Logger.eprintlnPlainBlue("invalid gadget argument.");
             Utils.exit(e);

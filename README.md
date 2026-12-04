@@ -37,6 +37,13 @@ Prebuild packages for the development branch are created automatically and can b
 to your ``ysoserial.jar`` file as additional argument (e.g. ``--yso /opt/ysoserial.jar``) or you change the
 default path within the [beanshooter configuration file](./beanshooter/config.properties) before building the project.
 
+*beanshooter* only relies on the stable ``ysoserial.payloads.ObjectPayload$Utils.makePayloadObject(String, String)``
+entry point, so any jar that provides it can be used. This includes the original
+[frohoff](https://github.com/frohoff/ysoserial) jar and the [Y4er](https://github.com/Y4er/ysoserial) fork, which is a
+drop-in replacement with a larger payload set (e.g. ``CommonsCollections8``, ``CommonsCollections12``, ``Jackson1/2``,
+``Fastjson1/2``) and support for ``CLASS:<name>``/``FILE:<path>`` template commands. Forks that renamed the package
+(e.g. *JYso*) or changed the method signature (e.g. *ysoserial-modified*) are **not** compatible.
+
 *beanshooter* supports autocompletion for *bash* and *zsh*. To take advantage of autocompletion, you need to have the
 [completion-helpers](https://github.com/qtc-de/completion-helpers) project installed. If setup correctly, just
 copying the [completion script](/resources/bash_completion.d/beanshooter) to your ``~/.bash_completion.d`` folder enables
