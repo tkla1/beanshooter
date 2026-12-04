@@ -1,0 +1,286 @@
+#compdef beanshooter
+
+# zsh completion for beanshooter. Mirrors resources/bash_completion.d/beanshooter.
+
+_beanshooter_gadgets() {
+    local -a gadgets
+    gadgets=(
+        BeanShell1 C3P0 Clojure CommonsBeanutils1 CommonsCollections1 CommonsCollections2
+        CommonsCollections3 CommonsCollections4 CommonsCollections5 CommonsCollections6
+        CommonsCollections7 FileUpload1 Groovy1 Hibernate1 Hibernate2 JBossInterceptors1
+        JRMPClient JRMPListener JSON1 JavassistWeld1 Jdk7u21 Jython1 MozillaRhino1 MozillaRhino2
+        Myfaces1 Myfaces2 ROME Spring1 Spring2 URLDNS Vaadin1 Wicket1
+    )
+    _describe -t gadgets 'ysoserial gadget' gadgets
+}
+
+_beanshooter_stager_urls() {
+    _alternative \
+        'schemes:stager url:compadd -S "" -- http:// file:// ftp://'
+}
+
+_beanshooter() {
+    local curcontext="$curcontext" state state_descr line ret=1
+    typeset -A opt_args
+
+    local -a general_opts conn_opts target_opts auth_opts stager_opts common_three
+    local -a operations
+
+    general_opts=(
+        '--help[show help]'
+        '--config[configuration file]:config file:_files'
+        '--verbose[verbose output]'
+        '--plugin[plugin file]:plugin:_files'
+        '--no-color[disable colored output]'
+        '--stack-trace[print stack traces]'
+    )
+    conn_opts=(
+        '--follow[follow redirects]'
+        '--ssl[use SSL]'
+        '--jmxmp[use JMXMP]'
+        '--sasl[SASL mechanism]:mechanism:(plain digest cram gssapi ntlm)'
+        '--jolokia[use Jolokia]'
+        '--jolokia-proxy[Jolokia proxy target]:proxy:'
+        '--jolokia-proxy-user[Jolokia proxy user]:user:'
+        '--jolokia-proxy-password[Jolokia proxy password]:password:'
+        '--jolokia-endpoint[Jolokia endpoint]:endpoint:'
+    )
+    target_opts=(
+        '--bound-name[RMI bound name]:bound name:'
+        '--objid-server[ObjID of the RMI server]:objid:'
+        '--objid-connection[ObjID of the RMI connection]:objid:'
+    )
+    auth_opts=(
+        '--username[username]:username:'
+        '--password[password]:password:'
+    )
+    stager_opts=(
+        '--stager-host[stager host]:host:_hosts'
+        '--stager-port[stager port]:port:'
+        '--no-stager[do not start a stager]'
+        '--stager-url[stager url]:url:_beanshooter_stager_urls'
+    )
+    common_three=($general_opts $conn_opts $target_opts)
+
+    operations=(
+        'attr:get or set an MBean attribute'
+        'brute:brute force credentials'
+        'deploy:deploy an MBean'
+        'enum:enumerate the endpoint'
+        'info:show MBean info'
+        'invoke:invoke an MBean method'
+        'list:list MBeans'
+        'serial:deserialization attack'
+        'stager:start a stager server'
+        'undeploy:undeploy an MBean'
+        'diagnostic:interact with the DiagnosticCommand MBean'
+        'hotspot:interact with the HotSpotDiagnostic MBean'
+        'mlet:interact with the MLet MBean'
+        'recorder:interact with the FlightRecorder MBean'
+        'tomcat:interact with Tomcat MBeans'
+        'tonka:interact with the tonka bean'
+        'jolokia:Jolokia specific attacks'
+        'model:create a RequiredModelMBean'
+        'standard:create a StandardMBean'
+    )
+
+    _arguments -C \
+        '1: :->operation' \
+        '*:: :->args' && ret=0
+
+    case $state in
+        operation)
+            if [[ $PREFIX == -* ]]; then
+                _arguments '--help[show help]' && ret=0
+            else
+                _describe -t operations 'operation' operations && ret=0
+            fi
+            ;;
+        args)
+            local op=$line[1]
+            case $op in
+                enum)
+                    _arguments -s '1:host:_hosts' '2:port:' $auth_opts $common_three && ret=0 ;;
+                list)
+                    _arguments -s '1:host:_hosts' '2:port:' $auth_opts \
+                        '--class-filter[class name filter]:filter:' \
+                        '--obj-filter[object name filter]:filter:' \
+                        $common_three && ret=0 ;;
+                info)
+                    _arguments -s '1:host:_hosts' '2:port:' '3:object name:' \
+                        $auth_opts $common_three && ret=0 ;;
+                attr)
+                    _arguments -s '1:host:_hosts' '2:port:' '3:object name:' '4:attribute:' '5:value:' \
+                        $auth_opts '--type[value type]:type:' $common_three && ret=0 ;;
+                invoke)
+                    _arguments -s '1:host:_hosts' '2:port:' '3:object name:' '*:method arguments:' \
+                        '--signature[method signature]:signature:' \
+                        '--no-wrap[do not wrap arguments]' \
+                        $auth_opts $common_three && ret=0 ;;
+                brute)
+                    _arguments -s '1:host:_hosts' '2:port:' \
+                        '--threads[number of threads]:threads:' \
+                        $auth_opts \
+                        '--first[stop on first valid credential]' \
+                        '--username-file[username wordlist]:file:_files' \
+                        '--password-file[password wordlist]:file:_files' \
+                        '--no-progress[disable the progress bar]' \
+                        '--bound-name[RMI bound name]:bound name:' \
+                        '--objid-server[ObjID of the RMI server]:objid:' \
+                        $conn_opts $general_opts && ret=0 ;;
+                serial)
+                    _arguments -s '1:host:_hosts' '2:port:' '3:gadget:_beanshooter_gadgets' '4:command:' \
+                        '--preauth[use pre-auth deserialization]' \
+                        '--no-canary[skip the canary check]' \
+                        '--yso[ysoserial jar]:file:_files' \
+                        $auth_opts $conn_opts $target_opts $general_opts && ret=0 ;;
+                deploy)
+                    _arguments -s '1:host:_hosts' '2:port:' '3:class name:' '4:object name:' \
+                        $auth_opts '--jar-file[jar file to deploy]:file:_files' \
+                        $stager_opts $common_three && ret=0 ;;
+                undeploy)
+                    _arguments -s '1:host:_hosts' '2:port:' '3:object name:' \
+                        $auth_opts $common_three && ret=0 ;;
+                stager)
+                    _arguments -s '1:host:_hosts' '2:port:' '3:bean:(tonka custom)' \
+                        '--class-name[class name]:class name:' \
+                        '--jar-file[jar file]:file:_files' \
+                        '--object-name[object name]:object name:' \
+                        '--stager-url[stager url]:url:_beanshooter_stager_urls' \
+                        $general_opts && ret=0 ;;
+                jolokia)
+                    _arguments -s '1:host:_hosts' '2:port:' '3:proxy host:_hosts' '4:proxy port:' \
+                        '--lookup[lookup name]:name:' \
+                        '--ldap[use LDAP]' \
+                        '--follow[follow redirects]' \
+                        '--ssl[use SSL]' \
+                        '--jolokia[use Jolokia]' \
+                        '--jolokia-endpoint[Jolokia endpoint]:endpoint:' \
+                        $auth_opts $general_opts && ret=0 ;;
+                model)
+                    _arguments -s '1:host:_hosts' '2:port:' '3:object name:' \
+                        '--all-methods[show all methods]' \
+                        '--signature[method signature]:signature:' \
+                        '--signature-file[file with signatures]:file:_files' \
+                        $auth_opts $common_three && ret=0 ;;
+                standard)
+                    _arguments -s '1:host:_hosts' '2:port:' '3:action:(exec tonka upload)' \
+                        '*:action arguments:_files' \
+                        $auth_opts '--exec-array[treat the command as an array]' \
+                        $common_three && ret=0 ;;
+                tonka|mlet|tomcat|diagnostic|hotspot|recorder)
+                    _beanshooter_mbean && ret=0 ;;
+            esac
+            ;;
+    esac
+
+    return ret
+}
+
+# Handles the MBean operations (tonka, mlet, tomcat, diagnostic, hotspot, recorder).
+# $line[1] is the MBean name, $line[2] the action. Called from within _beanshooter.
+_beanshooter_mbean() {
+    local mbean=$line[1] ret=1
+    local -a actions
+
+    case $mbean in
+        tonka)
+            actions=(
+                'version:show the tonka version' 'exec:execute a command'
+                'execarray:execute a command array' 'shell:semi-interactive shell'
+                'upload:upload a file' 'download:download a file' 'export:export the bean'
+            ) ;;
+        mlet)       actions=('load:load an MBean from a remote location') ;;
+        tomcat)     actions=('dump:dump user information' 'list:list users' 'write:write a user file') ;;
+        diagnostic) actions=('read:read a file' 'load:load a library' 'logfile:set the log file'
+                             'nolog:disable logging' 'cmdline:show the command line' 'props:show system properties') ;;
+        hotspot)    actions=('dump:dump the heap' 'list:list options' 'get:get an option' 'set:set an option') ;;
+        recorder)   actions=('new:create a recording' 'start:start a recording' 'stop:stop a recording'
+                             'dump:dump a recording' 'save:save a recording') ;;
+    esac
+    actions+=(
+        'attr:get or set an attribute'
+        'deploy:deploy the MBean'
+        'info:show MBean info'
+        'invoke:invoke a method'
+        'stats:show statistics'
+        'status:show deployment status'
+        'undeploy:undeploy the MBean'
+    )
+
+    local -a opts
+    opts=($auth_opts $common_three)
+
+    if (( CURRENT == 2 )); then
+        if [[ $PREFIX == -* ]]; then
+            _arguments '--help[show help]' && ret=0
+        else
+            _describe -t actions "$mbean action" actions && ret=0
+        fi
+        return ret
+    fi
+
+    local action=$line[2]
+    # Options are always completed the same way, positionals depend on the action.
+    local -a pos
+    case $mbean:$action in
+        tonka:exec)       pos=('1:host:_hosts' '2:port:' '3:command:'
+                               '--background[run in background]' '--cwd[working directory]:dir:'
+                               '--env[environment variables]:env:' '--hex[hex output]'
+                               '--output-file[output file]:file:_files' '--raw[raw output]'
+                               '--shell[shell to use]:shell:') ;;
+        tonka:execarray)  pos=('1:host:_hosts' '2:port:' '*:command array:'
+                               '--background[run in background]' '--cwd[working directory]:dir:'
+                               '--env[environment variables]:env:' '--hex[hex output]'
+                               '--output-file[output file]:file:_files' '--raw[raw output]') ;;
+        tonka:shell)      pos=('1:host:_hosts' '2:port:' '--shell[shell to use]:shell:') ;;
+        tonka:upload)     pos=('1:host:_hosts' '2:port:' '3:local file:_files' '4:remote file:') ;;
+        tonka:download)   pos=('1:host:_hosts' '2:port:' '3:remote file:' '4:local file:_files') ;;
+        tonka:export)     pos=('--export-dir[export directory]:dir:_files -/'
+                               '--export-jar[export jar]:file:_files'
+                               '--export-mlet[export mlet]:file:_files'
+                               '--stager-url[stager url]:url:_beanshooter_stager_urls')
+                          opts=($general_opts) ;;
+        tonka:version)    pos=('1:host:_hosts' '2:port:') ;;
+        mlet:load)        pos=('1:host:_hosts' '2:port:' '3:bean:(tonka custom)' '4:url:_beanshooter_stager_urls'
+                               '--class-name[class name]:class name:'
+                               '--jar-file[jar file]:file:_files'
+                               '--object-name[object name]:object name:'
+                               '--stager-port[stager port]:port:'
+                               '--stager-host[stager host]:host:_hosts'
+                               '--no-stager[do not start a stager]') ;;
+        tomcat:list)      pos=('1:host:_hosts' '2:port:') ;;
+        tomcat:dump|tomcat:write)
+                          pos=('1:host:_hosts' '2:port:' '*:file:_files') ;;
+        diagnostic:read)  pos=('1:host:_hosts' '2:port:' '3:remote file:' '--raw[raw output]') ;;
+        diagnostic:(load|logfile|nolog|cmdline|props))
+                          pos=('1:host:_hosts' '2:port:' '*:argument:') ;;
+        hotspot:list)     pos=('1:host:_hosts' '2:port:') ;;
+        hotspot:(dump|get)) pos=('1:host:_hosts' '2:port:' '*:argument:' '--live[only live objects]') ;;
+        hotspot:set)      pos=('1:host:_hosts' '2:port:' '*:argument:') ;;
+        recorder:*)       pos=('1:host:_hosts' '2:port:' '*:argument:') ;;
+        *:deploy)         pos=('1:host:_hosts' '2:port:' $stager_opts) ;;
+        *:invoke)         pos=('1:host:_hosts' '2:port:' '3:object name:' '*:method arguments:'
+                               '--signature[method signature]:signature:' '--no-wrap[do not wrap arguments]') ;;
+        *:attr)           pos=('1:host:_hosts' '2:port:' '3:attribute:' '4:value:' '--type[value type]:type:') ;;
+        *:stats)          pos=('1:host:_hosts' '2:port:') ;;
+        *)                pos=('1:host:_hosts' '2:port:') ;;
+    esac
+
+    # Shift the words so that _arguments sees the host as its first positional.
+    local -a saved_words=("${words[@]}")
+    local saved_current=$CURRENT
+    words=("${(@)words[2,-1]}")
+    (( CURRENT-- ))
+    _arguments -s $pos $opts && ret=0
+    words=("${saved_words[@]}")
+    CURRENT=$saved_current
+
+    return ret
+}
+
+if [[ $funcstack[1] == _beanshooter ]]; then
+    _beanshooter "$@"
+else
+    compdef _beanshooter beanshooter
+fi

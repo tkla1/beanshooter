@@ -37,13 +37,22 @@ Prebuild packages for the development branch are created automatically and can b
 to your ``ysoserial.jar`` file as additional argument (e.g. ``--yso /opt/ysoserial.jar``) or you change the
 default path within the [beanshooter configuration file](./beanshooter/config.properties) before building the project.
 
-*beanshooter* supports autocompletion for *bash*. To take advantage of autocompletion, you need to have the
+*beanshooter* supports autocompletion for *bash* and *zsh*. To take advantage of autocompletion, you need to have the
 [completion-helpers](https://github.com/qtc-de/completion-helpers) project installed. If setup correctly, just
 copying the [completion script](/resources/bash_completion.d/beanshooter) to your ``~/.bash_completion.d`` folder enables
 autocompletion.
 
 ```console
 [qtc@devbox ~]$ cp resources/bash_completion.d/beanshooter ~/bash_completion.d/
+```
+
+For *zsh*, copy the [completion script](/resources/zsh_completion.d/_beanshooter) to a folder within your ``$fpath``
+and make sure that ``compinit`` is loaded. The *completion-helpers* project is not required.
+
+```console
+[qtc@devbox ~]$ mkdir -p ~/.zsh/completions
+[qtc@devbox ~]$ cp resources/zsh_completion.d/_beanshooter ~/.zsh/completions/
+[qtc@devbox ~]$ echo 'fpath=(~/.zsh/completions $fpath); autoload -Uz compinit && compinit' >> ~/.zshrc
 ```
 
 

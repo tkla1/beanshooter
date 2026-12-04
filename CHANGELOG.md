@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Add `T3` support
 * Add template plugin
 * Add *beanshooter* to maven central
+* Add zsh completion script
 
 ### Changed
 
