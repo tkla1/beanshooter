@@ -1,0 +1,143 @@
+name: release
+
+# Builds the beanshooter fat jar and, for tags, publishes it as a GitHub release.
+#
+#   push a tag v*            -> build + create release with the jar attached
+#   Actions tab "Run workflow" -> build a ref and publish under the given tag
+#   push / pull request      -> build only, jar kept as a workflow artifact
+#
+# The poms set project.build.outputTimestamp, so the jar is reproducible: the
+# same source gives the same sha256 every build, and the Homebrew formula in
+# Formula/beanshooter.rb only needs a new hash when the code changes.
+
+on:
+  push:
+    tags:
+      - 'v*'
+    branches:
+      - '**'
+    paths:
+      - 'pom.xml'
+      - 'beanshooter/**'
+      - 'tonka-bean/**'
+      - 'Formula/**'
+      - '.github/workflows/release.yml'
+
+  pull_request:
+    paths:
+      - 'pom.xml'
+      - 'beanshooter/**'
+      - 'tonka-bean/**'
+      - 'Formula/**'
+      - '.github/workflows/release.yml'
+
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or commit to build'
+        required: true
+        default: 'develop'
+      tag:
+        description: 'Release tag to create'
+        required: true
+        default: 'v5.0.0-tk.1'
+      prerelease:
+        description: 'Mark as pre-release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Set up JDK 8
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 8
+          cache: maven
+          cache-dependency-path: '**/pom.xml'
+
+      - name: Build
+        run: mvn -B package -DskipTests
+
+      - name: Smoke test
+        run: |
+          out=$(java -jar target/beanshooter-*-jar-with-dependencies.jar --help 2>&1 || true)
+          echo "$out" | head -5
+          echo "$out" | grep -q "beanshooter v"
+
+
+      - name: Hash
+        id: hash
+        run: |
+          jar=$(ls target/beanshooter-*-jar-with-dependencies.jar)
+          sum=$(sha256sum "$jar" | cut -d' ' -f1)
+          echo "sha256=$sum" >> "$GITHUB_OUTPUT"
+          formula=$(sed -nE 's/^ *sha256 "([0-9a-f]{64})".*/\1/p' Formula/beanshooter.rb 2>/dev/null | head -1)
+          {
+            echo "### beanshooter jar"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| file | \`$(basename "$jar")\` |"
+            echo "| sha256 | \`$sum\` |"
+            echo "| sha256 in Formula/beanshooter.rb | \`${formula:-none}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$formula" ] && [ "$formula" != "$sum" ]; then
+            echo "::warning file=Formula/beanshooter.rb::Formula sha256 ($formula) differs from this build ($sum). Update it after releasing."
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: beanshooter-jar
+          path: target/beanshooter-*-jar-with-dependencies.jar
+
+  release:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download jar
+        uses: actions/download-artifact@v6
+        with:
+          name: beanshooter-jar
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          TARGET: ${{ inputs.ref || github.sha }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.prerelease) || contains(github.ref_name, '-') }}
+        run: |
+          jar=$(ls beanshooter-*-jar-with-dependencies.jar)
+          notes="Prebuilt beanshooter jar (JDK 8 build, reproducible).
+
+          sha256: \`$SHA256\`
+
+          Homebrew: \`brew tap tkla1/beanshooter https://github.com/tkla1/beanshooter && brew install tkla1/beanshooter/beanshooter\`"
+          flags=()
+          [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$jar" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --notes "$notes" --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$jar" --repo "$GITHUB_REPOSITORY" \
+              --target "$TARGET" --title "beanshooter $TAG" --notes "$notes" "${flags[@]}"
+          fi
