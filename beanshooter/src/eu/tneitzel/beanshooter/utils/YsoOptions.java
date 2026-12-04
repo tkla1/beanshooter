@@ -73,7 +73,13 @@ public class YsoOptions
         for (String existing : paths)
             known.add(key(existing));
 
-        for (String part : value.split(","))
+        // A Windows path may legitimately contain a comma. When the complete value names an
+        // existing file, it is a single path and must not be split.
+        String[] parts = new java.io.File(value.trim()).isFile()
+                ? new String[] {value}
+                : value.split(",");
+
+        for (String part : parts)
         {
             String trimmed = part.trim();
 

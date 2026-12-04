@@ -43,11 +43,13 @@ public class YsoResolution
     /**
      * @param jar jar that created the payload
      * @param payload created payload object
+     * @param tried jars that were attempted before and including the successful one
+     * @param failures failures reported by earlier jars
      * @return successful resolution
      */
-    public static YsoResolution success(YsoJar jar, Object payload)
+    public static YsoResolution success(YsoJar jar, Object payload, List<YsoJar> tried, List<YsoGenerationResult> failures)
     {
-        return new YsoResolution(State.SUCCESS, jar, payload, null, null, null);
+        return new YsoResolution(State.SUCCESS, jar, payload, tried, failures, null);
     }
 
     /**

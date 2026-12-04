@@ -45,6 +45,8 @@ public class YsoJar
     private boolean indexingFailed;
     private boolean templateStyle;
     private boolean inspected;
+    private boolean digestComputed;
+    private String digest;
 
     /**
      * Creates a new library representation for the specified jar.
@@ -109,6 +111,19 @@ public class YsoJar
     {
         this.failureType = type;
         this.failureMessage = message;
+
+        if (this.loader != null)
+        {
+            try
+            {
+                this.loader.close();
+            }
+
+            catch (java.io.IOException e)
+            {
+            }
+        }
+
         this.loader = null;
     }
 
@@ -231,13 +246,35 @@ public class YsoJar
         {
             Class<?> utils = Class.forName(UTILS_CLASS, true, loader);
             Method method = utils.getDeclaredMethod("getPayloadClasses", new Class[] {});
-            Set<?> classes = (Set<?>) method.invoke(null, new Object[] {});
+
+            // Some libraries resolve their payload classes through the thread context class
+            // loader, so it has to point at this library while the index is built.
+            Thread currentThread = Thread.currentThread();
+            ClassLoader previousClassLoader = currentThread.getContextClassLoader();
+            Set<?> classes;
+
+            try
+            {
+                currentThread.setContextClassLoader(loader);
+                classes = (Set<?>) method.invoke(null, new Object[] {});
+            }
+
+            finally
+            {
+                currentThread.setContextClassLoader(previousClassLoader);
+            }
 
             for (Object payloadClass : classes)
             {
                 Class<?> clazz = (Class<?>) payloadClass;
                 payloadNames.add(clazz.getSimpleName());
             }
+
+            // Some libraries return an empty set without raising an error, although the jar
+            // clearly contains payload classes. That is a broken index, not an empty library,
+            // and it must not silently exclude the jar from payload resolution.
+            if (payloadNames.isEmpty() && containsPayloadClasses())
+                indexingFailed = true;
         }
 
         catch (Exception | LinkageError e)
@@ -255,6 +292,89 @@ public class YsoJar
         }
 
         return payloadNames;
+    }
+
+    /**
+     * Checks whether the jar physically contains any payload class. Used to detect libraries
+     * whose payload index is broken but which can still generate payloads.
+     *
+     * @return true if the jar contains at least one payload class
+     */
+    private boolean containsPayloadClasses()
+    {
+        try
+        {
+            JarFile jar = new JarFile(file);
+
+            try
+            {
+                java.util.Enumeration<ZipEntry> entries = (java.util.Enumeration<ZipEntry>) (java.util.Enumeration<?>) jar.entries();
+
+                while (entries.hasMoreElements())
+                {
+                    ZipEntry entry = entries.nextElement();
+
+                    if (entry.getName().startsWith("ysoserial/payloads/") && entry.getName().endsWith(".class"))
+                        return true;
+                }
+            }
+
+            finally
+            {
+                jar.close();
+            }
+        }
+
+        catch (Exception e)
+        {
+        }
+
+        return false;
+    }
+
+    /**
+     * Checks whether the jar physically contains the class file of the specified payload.
+     *
+     * The payload index built by Reflections is not always complete, so a class that is missing
+     * from the index may still exist within the jar. This method is the authoritative check and
+     * is used to never exclude a library that can actually generate the requested payload.
+     *
+     * @param gadget name of the payload
+     * @return true if the jar contains the payload class
+     */
+    public boolean containsPayloadClass(String gadget)
+    {
+        if (gadget == null || gadget.length() == 0)
+            return false;
+
+        // Reject names that could escape the payload package before they reach the jar index.
+        for (int i = 0; i < gadget.length(); i++)
+        {
+            char c = gadget.charAt(i);
+
+            if (!Character.isJavaIdentifierPart(c))
+                return false;
+        }
+
+        try
+        {
+            JarFile jar = new JarFile(file);
+
+            try
+            {
+                return jar.getEntry("ysoserial/payloads/" + gadget + ".class") != null;
+            }
+
+            finally
+            {
+                jar.close();
+            }
+        }
+
+        catch (Exception e)
+        {
+            return false;
+        }
     }
 
     /**
@@ -299,42 +419,70 @@ public class YsoJar
             }
         }
 
-        catch (InvocationTargetException e)
+        catch (Throwable t)
         {
-            Throwable cause = e.getCause() != null ? e.getCause() : e;
-            String type = cause.getClass().getName();
+            Throwable cause = t;
 
-            if (isRetryableCause(type))
-                return YsoGenerationResult.retryable(type, cause.getMessage());
+            if (t instanceof InvocationTargetException && t.getCause() != null)
+                cause = t.getCause();
 
-            return YsoGenerationResult.fatal(type, cause.getMessage());
-        }
+            if (isRetryableCause(cause))
+                return YsoGenerationResult.retryable(cause.getClass().getName(), cause.getMessage());
 
-        catch (Exception | LinkageError e)
-        {
-            return YsoGenerationResult.retryable(e.getClass().getName(), e.getMessage());
+            return YsoGenerationResult.fatal(cause.getClass().getName(), cause.getMessage());
         }
     }
 
     /**
-     * Decides whether a failure that was raised by the library itself is a construction
-     * failure that allows another library to be tried.
+     * Decides whether a failure allows another library to be tried.
      *
-     * The comparison is performed by class name, because exception classes of the library
-     * are loaded by a different class loader and are therefore not the same classes as the
-     * exceptions beanshooter knows.
+     * The decision is a heuristic, not a proof: an exception does not tell us whether the
+     * library already created an object or modified process state before it failed. The
+     * heuristic therefore only retries exceptions that are raised while a payload is being
+     * assembled from its arguments (missing class, missing dependency, bytecode that does not
+     * compile, a rejected argument). Every other throwable, including every java.lang.Error
+     * that is not a missing-class error, stops the resolution.
      *
-     * @param type class name of the failure
+     * JDK exception types are compared with instanceof, which is reliable because they are
+     * loaded by the bootstrap loader and are therefore the same classes for every library.
+     * Library specific types such as javassist are compared by their class name hierarchy,
+     * because each library loads its own copy.
+     *
+     * @param cause throwable reported by the library
      * @return true if another library may be tried
      */
-    private static boolean isRetryableCause(String type)
+    private static boolean isRetryableCause(Throwable cause)
     {
-        return type.equals("javassist.CannotCompileException")
-            || type.equals("javassist.NotFoundException")
-            || type.equals("java.lang.IllegalArgumentException")
-            || type.equals("java.lang.ClassNotFoundException")
-            || type.equals("java.lang.NoClassDefFoundError")
-            || type.equals("java.lang.RuntimeException");
+        if (cause instanceof IllegalArgumentException
+                || cause instanceof IllegalStateException
+                || cause instanceof UnsupportedOperationException
+                || cause instanceof ClassNotFoundException
+                || cause instanceof NoClassDefFoundError
+                || cause instanceof java.lang.TypeNotPresentException)
+        {
+            return true;
+        }
+
+        return hasTypeInHierarchy(cause.getClass(), "javassist.CannotCompileException")
+                || hasTypeInHierarchy(cause.getClass(), "javassist.NotFoundException");
+    }
+
+    /**
+     * Walks the superclass chain of a class and checks whether one of the names occurs.
+     *
+     * @param type class to inspect
+     * @param name fully qualified class name to look for
+     * @return true if the class or one of its superclasses has the specified name
+     */
+    private static boolean hasTypeInHierarchy(Class<?> type, String name)
+    {
+        for (Class<?> current = type; current != null; current = current.getSuperclass())
+        {
+            if (current.getName().equals(name))
+                return true;
+        }
+
+        return false;
     }
 
     /**
@@ -347,10 +495,15 @@ public class YsoJar
     {
         String version = getImplementationVersion();
 
-        if (version == null)
-            return id;
+        if (version != null)
+            return id + " (" + version + ")";
 
-        return id + " (" + version + ")";
+        String hash = getDigest();
+
+        if (hash != null)
+            return id + " (" + hash + ")";
+
+        return id;
     }
 
     /**
@@ -385,6 +538,56 @@ public class YsoJar
         {
             return null;
         }
+    }
+
+    /**
+     * Returns a short digest of the jar file. Release tags can be moved, and none of the known
+     * forks sets an Implementation-Version, so the digest is the only reliable way to record
+     * which binary is actually configured.
+     *
+     * @return first 12 hex characters of the SHA-256 digest, or null if it cannot be computed
+     */
+    public String getDigest()
+    {
+        if (digestComputed)
+            return digest;
+
+        digestComputed = true;
+
+        try
+        {
+            java.io.InputStream stream = new java.io.FileInputStream(file);
+
+            try
+            {
+                java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+                byte[] buffer = new byte[65536];
+                int read;
+
+                while ((read = stream.read(buffer)) > 0)
+                    sha.update(buffer, 0, read);
+
+                byte[] hash = sha.digest();
+                StringBuilder builder = new StringBuilder();
+
+                for (int i = 0; i < 6 && i < hash.length; i++)
+                    builder.append(String.format("%02x", hash[i]));
+
+                digest = builder.toString();
+            }
+
+            finally
+            {
+                stream.close();
+            }
+        }
+
+        catch (Exception e)
+        {
+            digest = null;
+        }
+
+        return digest;
     }
 
     /**

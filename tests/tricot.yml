@@ -8,8 +8,6 @@ tester:
   requires:
       files:
         - /opt/yso.jar
-        - /opt/yso2.jar
-        - /opt/yso-incompatible.jar
       commands:
         - beanshooter
         - curl

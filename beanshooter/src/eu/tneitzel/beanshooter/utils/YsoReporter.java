@@ -36,6 +36,20 @@ public class YsoReporter
 
         else
             Logger.printlnPlain(" done.");
+
+        // When an earlier candidate failed and a later one succeeded, say so. Otherwise the
+        // user only sees a payload that came from a library they did not expect.
+        List<YsoJar> tried = resolution.getJars();
+        List<YsoGenerationResult> failures = resolution.getFailures();
+
+        for (int i = 0; i < failures.size() && i < tried.size(); i++)
+        {
+            YsoGenerationResult failure = failures.get(i);
+
+            Logger.eprintlnMixedYellow("The ysoserial library", tried.get(i).describe(),
+                    "failed to generate the payload: " + failure.getFailureType() + ": "
+                    + (failure.getFailureMessage() == null ? "no message" : failure.getFailureMessage()));
+        }
     }
 
     /**
@@ -100,10 +114,34 @@ public class YsoReporter
         {
             if (jar.isCompatible())
                 compatible.add(jar);
+        }
+
+        int width = 0;
+
+        for (YsoJar jar : jars)
+        {
+            String label = jar.isCompatible() ? jar.describe() : jar.getId() + " (incompatible)";
+            width = Math.max(width, label.length());
+        }
+
+        Logger.printCount = 0;
+        Logger.println("Configured ysoserial libraries:");
+        Logger.increaseIndent();
+
+        // Incompatible jars are listed together with the compatible ones, including the reason,
+        // so that the user sees every configured path in one place. The version is taken from
+        // the manifest, because an identifier alone does not tell two builds of a fork apart.
+        for (YsoJar jar : jars)
+        {
+            if (jar.isCompatible())
+                Logger.printlnMixedBlue(pad(jar.describe(), width), jar.getFile().getPath());
 
             else
-                Logger.eprintlnMixedYellow("Skipping incompatible library", jar.getFile().getPath(), jar.getFailureMessage());
+                Logger.printlnMixedYellow(pad(jar.getId() + " (incompatible)", width), jar.getFile().getPath() + " - " + jar.getFailureMessage());
         }
+
+        Logger.decreaseIndent();
+        Logger.lineBreak();
 
         if (compatible.isEmpty())
         {
@@ -111,26 +149,11 @@ public class YsoReporter
             return;
         }
 
-        int width = 0;
-
-        for (YsoJar jar : compatible)
-            width = Math.max(width, jar.getId().length());
-
         Set<String> payloadNames = registry.getPayloadNames();
         int payloadWidth = 32;
 
         for (String payload : payloadNames)
             payloadWidth = Math.max(payloadWidth, payload.length() + 2);
-
-        Logger.printCount = 0;
-        Logger.println("Configured ysoserial libraries:");
-        Logger.increaseIndent();
-
-        for (YsoJar jar : compatible)
-            Logger.printlnMixedBlue(pad(jar.getId(), width), jar.getFile().getPath());
-
-        Logger.decreaseIndent();
-        Logger.lineBreak();
 
         List<String> header = new ArrayList<>();
         header.add(pad("PAYLOAD", payloadWidth));
@@ -157,14 +180,23 @@ public class YsoReporter
             Logger.println(row.toString().trim());
         }
 
+        boolean anyIndexingFailed = false;
         boolean anyTemplate = false;
 
         for (YsoJar jar : compatible)
+        {
+            anyIndexingFailed |= jar.isIndexingFailed();
             anyTemplate |= jar.isTemplateStyle();
+        }
+
+        if (anyIndexingFailed || anyTemplate)
+            Logger.lineBreak();
+
+        if (anyIndexingFailed)
+            Logger.eprintlnMixedYellow("A", "?", "marks a library whose payload index could not be built. Such a library is still used for payload creation.");
 
         if (anyTemplate)
         {
-            Logger.lineBreak();
             Logger.eprintlnMixedYellow("*", "marks libraries that embed commands into generated Java source without escaping double quotes.");
             Logger.eprintlnMixedBlue("Commands containing", "\"", "are therefore tried with the other libraries first.");
         }

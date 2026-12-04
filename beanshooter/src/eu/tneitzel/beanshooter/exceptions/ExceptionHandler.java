@@ -612,6 +612,16 @@ public class ExceptionHandler {
     }
 
     /**
+     * Prints a diagnostic for an explicitly supplied but empty --yso value.
+     */
+    public static void ysoEmpty()
+    {
+        Logger.eprintlnMixedBlue("The", "--yso", "option was specified without a path.");
+        Logger.eprintlnMixedYellow("Provide the path to a ysoserial jar or omit the", "option", "to use the configuration file.");
+        Utils.exit();
+    }
+
+    /**
      * Prints a diagnostic for a ysoserial jar that exists, but does not implement the
      * API beanshooter relies on. The two common causes are a fork that renamed the
      * package and a fork that changed the makePayloadObject signature.

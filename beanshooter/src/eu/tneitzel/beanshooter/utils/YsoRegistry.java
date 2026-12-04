@@ -53,6 +53,10 @@ public class YsoRegistry
         Object option = BeanshooterOption.YSO.getValue();
         List<String> paths = YsoOptions.paths(option);
 
+        // An explicitly supplied but empty value is a usage error, not a missing configuration.
+        if (option != null && paths.isEmpty())
+            ExceptionHandler.ysoEmpty();
+
         if (paths.isEmpty())
             ExceptionHandler.ysoNotPresent(option == null ? "(not set)" : option.toString());
 
@@ -180,7 +184,10 @@ public class YsoRegistry
             if (!jar.isCompatible())
                 continue;
 
-            if (!jar.isIndexingFailed() && !jar.getPayloadNames().contains(gadget))
+            // The class file within the jar is authoritative. The payload index built through
+            // getPayloadClasses is not always complete (some libraries report too few entries
+            // or none at all), so the index is only used as a secondary source.
+            if (!jar.containsPayloadClass(gadget) && !jar.getPayloadNames().contains(gadget))
                 continue;
 
             if (isDemoted(jar, command))
@@ -265,7 +272,7 @@ public class YsoRegistry
             YsoGenerationResult result = jar.generate(gadget, command);
 
             if (result.isSuccess())
-                return YsoResolution.success(jar, result.getPayload());
+                return YsoResolution.success(jar, result.getPayload(), attempted, failures);
 
             failures.add(result);
 
@@ -282,6 +289,10 @@ public class YsoRegistry
     /**
      * Moves the jar that matches the specified preference to the front of the candidate list.
      * The remaining candidates keep their order, so fallback still works.
+     *
+     * A numeric preference addresses the configured library order that is displayed by the yso
+     * action, not the filtered candidate list. This keeps the number stable across gadgets: it
+     * always refers to the same library.
      *
      * @param candidates ordered candidate list, modified in place
      * @param preference identifier or index of the preferred jar
@@ -302,11 +313,19 @@ public class YsoRegistry
         {
             int index = Integer.parseInt(preference);
 
-            if (index >= 0 && index < candidates.size())
-            {
-                candidates.add(0, candidates.remove(index));
-                return true;
-            }
+            if (index < 0 || index >= jars.size())
+                return false;
+
+            YsoJar preferred = jars.get(index);
+            int candidateIndex = candidates.indexOf(preferred);
+
+            // A configured library that does not provide the requested gadget is not a
+            // candidate, so the preference cannot be honoured for this gadget.
+            if (candidateIndex < 0)
+                return false;
+
+            candidates.add(0, candidates.remove(candidateIndex));
+            return true;
         }
 
         catch (NumberFormatException e)
