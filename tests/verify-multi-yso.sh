@@ -191,7 +191,38 @@ OUT="$(run_bs serial 127.0.0.1 1 NotAGadget id --no-color --yso "$FROHOFF")"
 assert_contains "unknown gadget names the gadget" "$OUT" "provides the gadget NotAGadget"
 assert_contains "unknown gadget points at the inventory action" "$OUT" "yso action"
 
-echo "== 8. Java 8 class floor =="
+echo "== 8. configuration file =="
+
+# The config file is read by the JVM, so it needs a native path. MSYS conversions
+# do not apply to file contents.
+to_native()
+{
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m "$1"
+    else
+        printf '%s' "$1"
+    fi
+}
+
+CONFIG="$(mktemp)"
+trap 'rm -f "$CONFIG"' EXIT
+FROHOFF_NATIVE="$(to_native "$FROHOFF")"
+Y4ER_NATIVE="$(to_native "$Y4ER")"
+
+printf 'yso=%s\n' "$FROHOFF_NATIVE" > "$CONFIG"
+OUT="$(run_bs yso --no-color --config "$CONFIG")"
+assert_contains "config file supplies a single library" "$OUT" "ysoserial-0.0.6"
+assert_contains "config file library is compatible" "$OUT" "PAYLOAD"
+
+printf 'yso=%s,%s\n' "$FROHOFF_NATIVE" "$Y4ER_NATIVE" > "$CONFIG"
+OUT="$(run_bs yso --no-color --config "$CONFIG")"
+assert_contains "config file accepts a comma separated list" "$OUT" "ysoserial-0.0.6"
+assert_contains "config file list includes the second library" "$OUT" "y4er ("
+
+OUT="$(run_bs serial 127.0.0.1 1 CommonsCollections8 id --no-color --config "$CONFIG")"
+assert_contains "config list resolves a gadget only the second library has" "$OUT" "done. (y4er)"
+
+echo "== 9. Java 8 class floor =="
 
 uv run python - "$BS_JAR" <<'PY'
 import struct
