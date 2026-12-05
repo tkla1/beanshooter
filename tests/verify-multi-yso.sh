@@ -152,6 +152,36 @@ assert_rc()
     fi
 }
 
+count_occurrences()
+{
+    local haystack="$1"
+    local needle="$2"
+
+    printf '%s\n' "$haystack" | grep -cF -- "$needle" || true
+}
+
+assert_count()
+{
+    local name="$1"
+    local haystack="$2"
+    local needle="$3"
+    local expected="$4"
+    local actual
+
+    actual="$(count_occurrences "$haystack" "$needle")"
+
+    if [[ "$actual" == "$expected" ]]; then
+        echo "PASS: $name"
+        PASS=$((PASS + 1))
+
+    else
+        echo "FAIL: $name"
+        echo "  expected $expected occurrence(s) of: $needle"
+        echo "  actual: $actual"
+        FAIL=$((FAIL + 1))
+    fi
+}
+
 assert_equals()
 {
     local name="$1"
@@ -187,6 +217,18 @@ assert_contains "inventory marks template style fork" "$OUT" "y4er*"
 assert_contains "inventory prints the configured index" "$OUT" "[0]"
 assert_rc "inventory run succeeds" "$RC" 0
 
+# Comparing the whole normalised row means a table that fabricates extra columns or
+# marks a payload absent on both sides cannot pass. Padding is intentional, so the
+# comparison collapses runs of spaces before matching.
+COMMON_ROW="$(printf '%s\n' "$OUT" | grep -F 'CommonsCollections6' | head -1)"
+COMMON_ROW_TRIMMED="$(printf '%s' "$COMMON_ROW" | sed 's/^\[+\] *//;s/[[:space:]]*$//' | tr -s ' ')"
+assert_equals "inventory attribution for a shared payload is exact" "$COMMON_ROW_TRIMMED" "CommonsCollections6 + +"
+
+# A payload only the second library has must be marked absent on the first column.
+CEYLON_ROW="$(printf '%s\n' "$OUT" | grep -F 'Ceylon' | head -1)"
+CEYLON_ROW_TRIMMED="$(printf '%s' "$CEYLON_ROW" | sed 's/^\[+\] *//;s/[[:space:]]*$//' | tr -s ' ')"
+assert_equals "inventory attributes a single-library payload to one column" "$CEYLON_ROW_TRIMMED" "Ceylon - +"
+
 run_bs yso --no-color --yso "$FROHOFF"
 assert_not_contains "inventory does not connect to a target" "$OUT" "Target"
 assert_rc "single library inventory succeeds" "$RC" 0
@@ -211,6 +253,14 @@ assert_contains "single library success line is unchanged" "$OUT" "Creating ysos
 assert_not_contains "single library success line carries no id" "$OUT" "done. ("
 assert_rc "single library run fails at delivery, not generation" "$RC" 1
 
+# Byte-identical output cannot be proven by a substring, because a substring does not
+# exclude extra text on the same line. The creation line is therefore compared as a
+# whole, after stripping the logger prefix, which is the only byte that legitimately
+# differs between the one-library path and a multi-library run.
+CREATION_LINE="$(printf '%s\n' "$OUT" | grep -F 'Creating ysoserial payload' | head -1)"
+CREATION_LINE_TRIMMED="$(printf '%s' "$CREATION_LINE" | sed 's/^\[+\][[:space:]]*//;s/[[:space:]]*$//')"
+assert_equals "single library creation line is exactly the old line" "$CREATION_LINE_TRIMMED" "Creating ysoserial payload... done."
+
 echo "== 4. fallback and preference =="
 
 # Spring1 is not generatable by y4er, so the request must fall back to frohoff.
@@ -219,11 +269,15 @@ assert_contains "fallback reaches the second library" "$OUT" "done. (ysoserial-0
 assert_contains "fallback reports the failed attempt" "$OUT" "failed to generate the payload"
 assert_rc "fallback run reaches delivery" "$RC" 1
 assert_contains "fallback failure is the closed port" "$OUT" "Target refused the connection"
+assert_count "fallback made exactly one failed attempt" "$OUT" "failed to generate the payload" 1
+assert_count "fallback printed exactly one success line" "$OUT" "Creating ysoserial payload... done." 1
 
 run_bs serial 127.0.0.1 1 Spring1 id --no-color --yso "$Y4ER" --yso "$FROHOFF" --yso-no-fallback
 assert_contains "no-fallback turns the same case into a failure" "$OUT" "failed."
 assert_contains "no-fallback reports the single attempt" "$OUT" "failed to generate"
 assert_rc "no-fallback run fails" "$RC" 1
+assert_count "no-fallback made exactly one attempt" "$OUT" "failed to generate" 1
+assert_not_contains "no-fallback prints no success line" "$OUT" "Creating ysoserial payload... done."
 
 # C3P02 exists only in the BishopFox fork.
 run_bs serial 127.0.0.1 1 C3P02 'http://127.0.0.1:8000/:Exploit' --no-color --yso "$FROHOFF" --yso "$BF"
@@ -244,6 +298,12 @@ run_bs serial 127.0.0.1 1 CommonsCollections3 'cmd /c "echo hi"' --no-color --ys
 assert_contains "quoted command avoids the template style library" "$OUT" "done. (ysoserial-0.0.6)"
 assert_rc "quoted command run reaches delivery" "$RC" 1
 
+# Demotion is not fallback: the demoted library must be skipped, so no failed-attempt
+# line for it may appear. Without this, a run that tried it, failed, and fell back
+# would be indistinguishable from a run that never tried it.
+assert_count "demotion attempts no failed candidate" "$OUT" "failed to generate the payload" 0
+assert_count "demotion printed exactly one success line" "$OUT" "Creating ysoserial payload... done." 1
+
 echo "== 6. incompatible library is skipped, not fatal =="
 
 PIMPS="$ROOT/scratch/research-yso/pimps/target/ysoserial-modified.jar"
@@ -254,6 +314,8 @@ if [[ -f "$PIMPS" ]]; then
     assert_contains "incompatible library states the required API" "$OUT" 'requires ysoserial.payloads.ObjectPayload$Utils.makePayloadObject(String, String)'
     assert_contains "resolution continues with the next library" "$OUT" "done. (ysoserial-0.0.6)"
     assert_rc "incompatible library is skipped and delivery is attempted" "$RC" 1
+    assert_count "incompatible library warns exactly once" "$OUT" "Ignoring incompatible ysoserial library" 1
+    assert_count "incompatible library is not retried as a candidate" "$OUT" "failed to generate the payload" 0
 else
     echo "SKIP: pimps fixture not built at $PIMPS"
 fi
