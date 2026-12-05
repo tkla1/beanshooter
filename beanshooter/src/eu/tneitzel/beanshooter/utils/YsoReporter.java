@@ -131,13 +131,17 @@ public class YsoReporter
         // Incompatible jars are listed together with the compatible ones, including the reason,
         // so that the user sees every configured path in one place. The version is taken from
         // the manifest, because an identifier alone does not tell two builds of a fork apart.
-        for (YsoJar jar : jars)
+        // The index is printed because --yso-prefer accepts it, and because it addresses the
+        // configured order rather than the candidate list of a single gadget.
+        for (int i = 0; i < jars.size(); i++)
         {
+            YsoJar jar = jars.get(i);
+
             if (jar.isCompatible())
-                Logger.printlnMixedBlue(pad(jar.describe(), width), jar.getFile().getPath());
+                Logger.printlnMixedBlue(pad("[" + i + "]", 4) + pad(jar.describe(), width), jar.getFile().getPath());
 
             else
-                Logger.printlnMixedYellow(pad(jar.getId() + " (incompatible)", width), jar.getFile().getPath() + " - " + jar.getFailureMessage());
+                Logger.printlnMixedYellow(pad("[" + i + "]", 4) + pad(jar.getId() + " (incompatible)", width), jar.getFile().getPath() + " - " + jar.getFailureMessage());
         }
 
         Logger.decreaseIndent();

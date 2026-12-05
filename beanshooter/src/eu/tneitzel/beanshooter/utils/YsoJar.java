@@ -426,11 +426,45 @@ public class YsoJar
             if (t instanceof InvocationTargetException && t.getCause() != null)
                 cause = t.getCause();
 
+            cause = unwrapWrapper(cause);
+
             if (isRetryableCause(cause))
                 return YsoGenerationResult.retryable(cause.getClass().getName(), cause.getMessage());
 
             return YsoGenerationResult.fatal(cause.getClass().getName(), cause.getMessage());
         }
+    }
+
+    /**
+     * Replaces a library wrapper exception by the exception that actually describes the
+     * failure.
+     *
+     * The supported libraries implement makePayloadObject as
+     *
+     *     try { payload.getObject(arg); }
+     *     catch (Exception e) { throw new IllegalArgumentException("Failed to construct payload", e); }
+     *
+     * so every construction failure reaches us as an IllegalArgumentException with a cause.
+     * Classifying that wrapper would report the same type for every failure and would make the
+     * retry decision meaningless. The cause is therefore inspected instead.
+     *
+     * Only the wrapper used by the payload libraries is unwrapped, and only once, so that a
+     * genuine IllegalArgumentException that carries another exception as its cause is still
+     * classified by its own type.
+     *
+     * @param cause throwable reported by the library
+     * @return the underlying cause if the throwable is a library wrapper, the throwable itself otherwise
+     */
+    private static Throwable unwrapWrapper(Throwable cause)
+    {
+        if (cause instanceof IllegalArgumentException
+                && cause.getCause() != null
+                && "Failed to construct payload".equals(cause.getMessage()))
+        {
+            return cause.getCause();
+        }
+
+        return cause;
     }
 
     /**

@@ -10,11 +10,11 @@ tester:
     skipping an incompatible library) is covered by tests/verify-multi-yso.sh,
     because tricot cannot provision a second fixture here.
 
-  id: '01-06-02'
+  id: '01-06-04'
   groups:
     - serial
     - yso
-  id_pattern: '01-06-02-{:02}'
+  id_pattern: '01-06-04-{:02}'
 
 variables:
   file: multi-yso.txt
