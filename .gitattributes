@@ -1,0 +1,5 @@
+# Shell scripts are executed inside Linux containers from a bind mount of this
+# working tree. With core.autocrlf enabled a Windows checkout gets CRLF endings,
+# which makes bash fail with "set: pipefail: invalid option name". Pin LF so the
+# checked-out scripts run unchanged in both places.
+*.sh text eol=lf

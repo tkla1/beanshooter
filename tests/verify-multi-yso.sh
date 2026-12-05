@@ -251,6 +251,7 @@ PIMPS="$ROOT/scratch/research-yso/pimps/target/ysoserial-modified.jar"
 if [[ -f "$PIMPS" ]]; then
     run_bs serial 127.0.0.1 1 CommonsCollections6 id --no-color --yso "$PIMPS" --yso "$FROHOFF"
     assert_contains "incompatible library is reported" "$OUT" "Ignoring incompatible ysoserial library"
+    assert_contains "incompatible library states the required API" "$OUT" 'requires ysoserial.payloads.ObjectPayload$Utils.makePayloadObject(String, String)'
     assert_contains "resolution continues with the next library" "$OUT" "done. (ysoserial-0.0.6)"
     assert_rc "incompatible library is skipped and delivery is attempted" "$RC" 1
 else
@@ -317,7 +318,14 @@ if [[ -x "$BOUNDARY_SRC/mkfixtures.sh" ]]; then
     BS_JAR_NATIVE="$(to_native "$BS_JAR")"
     BOUNDARY_NATIVE="$(to_native "$BOUNDARY_SRC")"
 
-    "$JAVAC_BIN" --release 8 -nowarn -cp "$BS_JAR_NATIVE" -d "$BOUNDARY_NATIVE"         "$BOUNDARY_NATIVE/BoundaryTest.java" >/dev/null 2>&1
+    # --release exists only on JDK 9+; JDK 8 uses the older -source/-target pair.
+    if "$JAVAC_BIN" --release 8 -version >/dev/null 2>&1; then
+        RELEASE_FLAGS=(--release 8)
+    else
+        RELEASE_FLAGS=(-source 8 -target 8)
+    fi
+
+    "$JAVAC_BIN" "${RELEASE_FLAGS[@]}" -nowarn -cp "$BS_JAR_NATIVE" -d "$BOUNDARY_NATIVE"         "$BOUNDARY_NATIVE/BoundaryTest.java" >/dev/null 2>&1
 
     for fixture in error-on-init error-on-invoke; do
         OUT="$("$JAVA_BIN" -cp "$BS_JAR_NATIVE$CP_SEP$BOUNDARY_NATIVE" BoundaryTest             "$(to_native "$BOUNDARY_OUT/$fixture.jar")" 2>&1)"

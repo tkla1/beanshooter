@@ -3,6 +3,13 @@
 set -euo pipefail
 JAVAC="${JAVA_HOME:?}/bin/javac"
 JAR="${JAVA_HOME:?}/bin/jar"
+
+# --release exists only on JDK 9+. JDK 8 needs the older -source/-target pair.
+if "$JAVAC" --release 8 -version >/dev/null 2>&1; then
+    RELEASE=(--release 8)
+else
+    RELEASE=(-source 8 -target 8)
+fi
 cd "$(dirname "$0")"
 
 rm -rf classes-static classes-invoke out
@@ -48,8 +55,8 @@ public interface ObjectPayload<T>
 }
 SRC
 
-"$JAVAC" --release 8 -d classes-static classes-static/ysoserial/payloads/ObjectPayload.java
-"$JAVAC" --release 8 -d classes-invoke classes-invoke/ysoserial/payloads/ObjectPayload.java
+"$JAVAC" "${RELEASE[@]}" -nowarn -d classes-static classes-static/ysoserial/payloads/ObjectPayload.java
+"$JAVAC" "${RELEASE[@]}" -nowarn -d classes-invoke classes-invoke/ysoserial/payloads/ObjectPayload.java
 
 "$JAR" cf out/error-on-init.jar -C classes-static ysoserial
 "$JAR" cf out/error-on-invoke.jar -C classes-invoke ysoserial

@@ -233,7 +233,10 @@ public class YsoRegistry
         for (YsoJar jar : jars)
         {
             if (!jar.isCompatible())
+            {
                 Logger.eprintlnMixedYellow("Ignoring incompatible ysoserial library", jar.getFile().getPath(), jar.getFailureMessage());
+                Logger.eprintlnMixedYellow("beanshooter", ExceptionHandler.ysoRequirement());
+            }
         }
     }
 
