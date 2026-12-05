@@ -179,7 +179,26 @@ public class YsoReporter
             row.append(pad(payload, payloadWidth));
 
             for (YsoJar jar : compatible)
-                row.append(pad(jar.isIndexingFailed() ? "?" : (jar.getPayloadNames().contains(payload) ? "+" : "-"), width + 2));
+            {
+                String cell;
+
+                if (jar.isIndexingFailed())
+                {
+                    cell = "?";
+                }
+
+                else
+                {
+                    // The cell must agree with the resolver, which treats the jar entry as
+                    // authoritative because the Reflections index can omit a class that is
+                    // physically present. Deriving the cell from the index alone would print
+                    // "-" for a payload the tool can actually generate.
+                    boolean present = jar.containsPayloadClass(payload) || jar.getPayloadNames().contains(payload);
+                    cell = present ? "+" : "-";
+                }
+
+                row.append(pad(cell, width + 2));
+            }
 
             Logger.println(row.toString().trim());
         }

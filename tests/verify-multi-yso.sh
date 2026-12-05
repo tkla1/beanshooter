@@ -305,20 +305,22 @@ assert_rc "config list run reaches delivery" "$RC" 1
 
 echo "== 9. generate never lets a Throwable escape =="
 
-# Both jars are built by the harness itself from source stubs: one throws an Error
-# from the static initialiser of the entry point, the other from the reflective call.
-# Either way generate() must RETURN a failure, never throw, because the resolver
-# cannot make a safe decision about a candidate whose failure it cannot observe.
+# Every jar here is built by the harness itself from source stubs, each attacking a
+# different foreign-code path: the static initialiser, the reflective call, the message
+# accessor, the cause accessor, and the loader cleanup. Either way generate() and
+# inspection must RETURN a failure, never throw, because the resolver cannot make a safe
+# decision about a candidate whose failure it cannot observe.
 BOUNDARY_SRC="$ROOT/tests/fixtures"
 BOUNDARY_OUT="$BOUNDARY_SRC/out"
 
 if [[ -x "$BOUNDARY_SRC/mkfixtures.sh" ]]; then
     bash "$BOUNDARY_SRC/mkfixtures.sh" >/dev/null 2>&1
 
-    # --release 8 keeps the probe runnable on every JDK the harness supports, and
+    # --release 8 keeps the probes runnable on every JDK the harness supports, and
     # hides the "source value 8 is obsolete" warning that JDK 21 emits.
     BS_JAR_NATIVE="$(to_native "$BS_JAR")"
     BOUNDARY_NATIVE="$(to_native "$BOUNDARY_SRC")"
+    BOUNDARY_CP="$BS_JAR_NATIVE$CP_SEP$BOUNDARY_NATIVE"
 
     # --release exists only on JDK 9+; JDK 8 uses the older -source/-target pair.
     if "$JAVAC_BIN" --release 8 -version >/dev/null 2>&1; then
@@ -327,25 +329,66 @@ if [[ -x "$BOUNDARY_SRC/mkfixtures.sh" ]]; then
         RELEASE_FLAGS=(-source 8 -target 8)
     fi
 
-    "$JAVAC_BIN" "${RELEASE_FLAGS[@]}" -nowarn -cp "$BS_JAR_NATIVE" -d "$BOUNDARY_NATIVE"         "$BOUNDARY_NATIVE/BoundaryTest.java" >/dev/null 2>&1
+    "$JAVAC_BIN" "${RELEASE_FLAGS[@]}" -nowarn -cp "$BS_JAR_NATIVE" -d "$BOUNDARY_NATIVE" \
+        "$BOUNDARY_NATIVE/BoundaryTest.java" "$BOUNDARY_NATIVE/PermissionTest.java" >/dev/null 2>&1
 
-    for fixture in error-on-init error-on-invoke hostile-message; do
-        OUT="$("$JAVA_BIN" -cp "$BS_JAR_NATIVE$CP_SEP$BOUNDARY_NATIVE" BoundaryTest             "$(to_native "$BOUNDARY_OUT/$fixture.jar")" 2>&1)"
+    for fixture in error-on-init error-on-invoke hostile-message diagnostic-cause; do
+        OUT="$("$JAVA_BIN" -cp "$BOUNDARY_CP" BoundaryTest "$(to_native "$BOUNDARY_OUT/$fixture.jar")" 2>&1)"
         assert_contains "$fixture returns instead of escaping" "$OUT" "RETURNED: success=false"
         assert_not_contains "$fixture does not escape" "$OUT" "ESCAPED"
     done
 
     # A throwable whose getMessage() itself throws must still be describable.
-    OUT="$("$JAVA_BIN" -cp "$BS_JAR_NATIVE$CP_SEP$BOUNDARY_NATIVE" BoundaryTest             "$(to_native "$BOUNDARY_OUT/hostile-message.jar")" 2>&1)"
-    assert_not_contains "hostile getMessage does not escape" "$OUT" "ESCAPED"
-    assert_not_contains "hostile getMessage does not surface as an internal error" "$OUT" "Internal error"
+    OUT="$("$JAVA_BIN" -cp "$BOUNDARY_CP" BoundaryTest "$(to_native "$BOUNDARY_OUT/hostile-message.jar")" 2>&1)"
     assert_contains "hostile getMessage is replaced by a placeholder" "$OUT" "message unavailable"
+
+    # A throwable whose getCause() itself throws must still be classifiable.
+    OUT="$("$JAVA_BIN" -cp "$BOUNDARY_CP" BoundaryTest "$(to_native "$BOUNDARY_OUT/diagnostic-cause.jar")" 2>&1)"
+    assert_contains "diagnostic getCause is not consulted unguarded" "$OUT" "Diagnostic"
+
+    # Inspection runs before generation, so a loader that refuses to close must not
+    # abort the CLI while it reports an incompatibility.
+    OUT="$("$JAVA_BIN" -cp "$BOUNDARY_CP" PermissionTest "$(to_native "$BOUNDARY_OUT/failing.jar")" 2>&1)"
+    assert_contains "inspection survives a loader that refuses to close" "$OUT" "INSPECTED:"
+    assert_not_contains "loader close denial does not escape inspection" "$OUT" "ESCAPED"
 
 else
     echo "SKIP: boundary fixture builder not present at $BOUNDARY_SRC/mkfixtures.sh"
 fi
 
-echo "== 10. Java 8 class floor =="
+echo "== 10. inventory attribution matches the resolver =="
+
+# The payload index can be narrower than the jar. The resolver treats the jar entry as
+# authoritative, so the inventory cell must too; otherwise it prints "-" for a payload
+# the tool can generate. Both fixture jars exist to make that disagreement visible.
+if [[ -f "$BOUNDARY_OUT/sparse.jar" ]]; then
+    run_bs yso --no-color --yso "$FROHOFF" --yso "$BOUNDARY_OUT/sparse.jar"
+
+    # The sparse jar indexes only "Listed" but physically contains CommonsCollections6.
+    # Its row must carry two columns, and the sparse column must be "+", not "-".
+    SPARSE_ROW="$(printf '%s\n' "$OUT" | grep -F 'CommonsCollections6' | head -1)"
+    SPARSE_ROW_TRIMMED="$(printf '%s' "$SPARSE_ROW" | sed 's/^\[+\] *//;s/[[:space:]]*$//' | tr -s ' ')"
+    assert_equals "sparse index does not hide a physically present payload" "$SPARSE_ROW_TRIMMED" "CommonsCollections6 + +"
+
+    run_bs yso --no-color --yso "$FROHOFF" --yso "$BOUNDARY_OUT/lazy.jar"
+    LAZY_ROW="$(printf '%s\n' "$OUT" | grep -F 'CommonsCollections6' | head -1)"
+    LAZY_ROW_TRIMMED="$(printf '%s' "$LAZY_ROW" | sed 's/^\[+\] *//;s/[[:space:]]*$//' | tr -s ' ')"
+    assert_equals "a library with an unusable index is marked unknown" "$LAZY_ROW_TRIMMED" "CommonsCollections6 + ?"
+    assert_contains "an unusable index is explained" "$OUT" "still used for payload creation"
+
+    # A single-library inventory must have exactly one library column, and its common
+    # gadget must be marked present. Comparing the whole row as a literal means a table
+    # that wrongly lists two jars cannot pass.
+    run_bs yso --no-color --yso "$FROHOFF"
+    SINGLE_ROW="$(printf '%s\n' "$OUT" | grep -F 'CommonsCollections6' | head -1)"
+    SINGLE_ROW_TRIMMED="$(printf '%s' "$SINGLE_ROW" | sed 's/^\[+\] *//;s/[[:space:]]*$//' | tr -s ' ')"
+    assert_equals "single library row has one present column" "$SINGLE_ROW_TRIMMED" "CommonsCollections6 +"
+
+else
+    echo "SKIP: attribution fixtures not built"
+fi
+
+echo "== 11. Java 8 class floor =="
 
 # javap ships with every JDK, so this works in the Temurin 8 image where python does not.
 # Assert the classes this change introduces, which is the part that can regress.

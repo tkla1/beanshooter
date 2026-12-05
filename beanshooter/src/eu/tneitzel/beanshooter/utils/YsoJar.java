@@ -147,8 +147,11 @@ public class YsoJar
                 this.loader.close();
             }
 
-            catch (java.io.IOException e)
+            catch (Throwable ignored)
             {
+                // Closing is best effort. A security manager or a jar still locked by a
+                // running gadget can make close() throw, and inspection must not be aborted
+                // because cleanup failed.
             }
         }
 
@@ -456,9 +459,10 @@ public class YsoJar
         catch (Throwable t)
         {
             Throwable cause = t;
+            Throwable unwrapped = causeOrNull(t);
 
-            if (t instanceof InvocationTargetException && t.getCause() != null)
-                cause = t.getCause();
+            if (t instanceof InvocationTargetException && unwrapped != null)
+                cause = unwrapped;
 
             cause = unwrapWrapper(cause);
 
@@ -491,14 +495,44 @@ public class YsoJar
      */
     private static Throwable unwrapWrapper(Throwable cause)
     {
+        Throwable nested = causeOrNull(cause);
+
         if (cause instanceof IllegalArgumentException
-                && cause.getCause() != null
+                && nested != null
                 && "Failed to construct payload".equals(messageOrNull(cause)))
         {
-            return cause.getCause();
+            return nested;
         }
 
         return cause;
+    }
+
+    /**
+     * Reads the cause of an arbitrary throwable without letting the throwable decide whether
+     * that succeeds.
+     *
+     * getCause() is foreign code for the same reason getMessage() is: a payload library can
+     * ship an exception class that throws from it. Classification runs inside the catch block
+     * that is supposed to guarantee nothing escapes, so an unguarded getCause() would turn a
+     * caught failure into an escaping one.
+     *
+     * @param t throwable to inspect
+     * @return the cause, or null when there is none or it cannot be read
+     */
+    private static Throwable causeOrNull(Throwable t)
+    {
+        if (t == null)
+            return null;
+
+        try
+        {
+            return t.getCause();
+        }
+
+        catch (Throwable ignored)
+        {
+            return null;
+        }
     }
 
     /**
