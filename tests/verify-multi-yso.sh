@@ -156,8 +156,26 @@ count_occurrences()
 {
     local haystack="$1"
     local needle="$2"
+    local count
 
-    printf '%s\n' "$haystack" | grep -cF -- "$needle" || true
+    # grep -c counts matching LINES, so two occurrences on one line read as one.
+    # -o emits every occurrence and wc -l counts those, which is what the name says.
+    # Both commands are allowed to fail: grep exits 1 when nothing matches, and this
+    # script runs with pipefail, so the status is captured instead of aborting.
+    count="$(printf '%s\n' "$haystack" | grep -oF -- "$needle" 2>/dev/null | wc -l || true)"
+    printf '%s' "$count" | tr -d '[:space:]'
+}
+
+# Sets TRIMMED to the single line of haystack containing needle, with the logger
+# prefix removed. Trailing whitespace is NOT stripped: a line that gained trailing
+# spaces is a changed line, and stripping it here would hide that.
+line_containing()
+{
+    local haystack="$1"
+    local needle="$2"
+
+    printf '%s\n' "$haystack" | grep -F -- "$needle" | head -1 \
+        | sed 's/^\[+\][[:space:]]*//'
 }
 
 assert_count()
@@ -219,20 +237,26 @@ assert_rc "inventory run succeeds" "$RC" 0
 
 # Comparing the whole normalised row means a table that fabricates extra columns or
 # marks a payload absent on both sides cannot pass. Padding is intentional, so the
-# comparison collapses runs of spaces before matching.
-COMMON_ROW="$(printf '%s\n' "$OUT" | grep -F 'CommonsCollections6' | head -1)"
-COMMON_ROW_TRIMMED="$(printf '%s' "$COMMON_ROW" | sed 's/^\[+\] *//;s/[[:space:]]*$//' | tr -s ' ')"
-assert_equals "inventory attribution for a shared payload is exact" "$COMMON_ROW_TRIMMED" "CommonsCollections6 + +"
+# comparison collapses runs of spaces before matching; the header is asserted too,
+# because correct cells under swapped labels still mislead the reader.
+HEADER_ROW="$(line_containing "$OUT" 'PAYLOAD' | tr -s ' ')"
+assert_equals "inventory header names both libraries in configured order" "$HEADER_ROW" "PAYLOAD ysoserial-0.0.6 y4er*"
+
+COMMON_ROW="$(line_containing "$OUT" 'CommonsCollections6' | tr -s ' ')"
+assert_equals "inventory attribution for a shared payload is exact" "$COMMON_ROW" "CommonsCollections6 + +"
 
 # A payload only the second library has must be marked absent on the first column.
-CEYLON_ROW="$(printf '%s\n' "$OUT" | grep -F 'Ceylon' | head -1)"
-CEYLON_ROW_TRIMMED="$(printf '%s' "$CEYLON_ROW" | sed 's/^\[+\] *//;s/[[:space:]]*$//' | tr -s ' ')"
-assert_equals "inventory attributes a single-library payload to one column" "$CEYLON_ROW_TRIMMED" "Ceylon - +"
+CEYLON_ROW="$(line_containing "$OUT" 'Ceylon' | tr -s ' ')"
+assert_equals "inventory attributes a single-library payload to one column" "$CEYLON_ROW" "Ceylon - +"
 
 run_bs yso --no-color --yso "$FROHOFF"
 assert_not_contains "inventory does not connect to a target" "$OUT" "Target"
 assert_rc "single library inventory succeeds" "$RC" 0
-assert_not_contains "single library has no id suffix marker" "$OUT" "CommonsCollections6  +"
+
+# One configured library means one column. A table that appends a second, empty column
+# would still contain every marker string, so the row and the header are both compared.
+SINGLE_LIB_HEADER="$(line_containing "$OUT" 'PAYLOAD' | tr -s ' ')"
+assert_equals "single library inventory header has exactly one column" "$SINGLE_LIB_HEADER" "PAYLOAD ysoserial-0.0.6"
 
 echo "== 2. identifier de-duplication =="
 
@@ -254,12 +278,15 @@ assert_not_contains "single library success line carries no id" "$OUT" "done. ("
 assert_rc "single library run fails at delivery, not generation" "$RC" 1
 
 # Byte-identical output cannot be proven by a substring, because a substring does not
-# exclude extra text on the same line. The creation line is therefore compared as a
-# whole, after stripping the logger prefix, which is the only byte that legitimately
-# differs between the one-library path and a multi-library run.
-CREATION_LINE="$(printf '%s\n' "$OUT" | grep -F 'Creating ysoserial payload' | head -1)"
-CREATION_LINE_TRIMMED="$(printf '%s' "$CREATION_LINE" | sed 's/^\[+\][[:space:]]*//;s/[[:space:]]*$//')"
-assert_equals "single library creation line is exactly the old line" "$CREATION_LINE_TRIMMED" "Creating ysoserial payload... done."
+# exclude extra text on the same line, a second copy of the line, or trailing whitespace.
+# The creation line is therefore compared as a whole literal: exactly one line may
+# contain the marker, and that line must equal the old output byte for byte after the
+# logger prefix, which is the only part that legitimately differs.
+CREATION_LINES="$(printf '%s\n' "$OUT" | grep -cF -- 'Creating ysoserial payload' || true)"
+assert_equals "single library printed exactly one creation line" "$CREATION_LINES" "1"
+
+CREATION_LINE="$(line_containing "$OUT" 'Creating ysoserial payload')"
+assert_equals "single library creation line is exactly the old line" "$CREATION_LINE" "Creating ysoserial payload... done."
 
 echo "== 4. fallback and preference =="
 
@@ -426,25 +453,34 @@ echo "== 10. inventory attribution matches the resolver =="
 if [[ -f "$BOUNDARY_OUT/sparse.jar" ]]; then
     run_bs yso --no-color --yso "$FROHOFF" --yso "$BOUNDARY_OUT/sparse.jar"
 
+    # The header names the library of each column, so a table whose cells are right but
+    # whose labels are swapped would still mislead the reader. Assert the header row as a
+    # whole: exactly as many columns as libraries, in the order they were configured.
+    SPARSE_HEADER="$(line_containing "$OUT" 'PAYLOAD' | tr -s ' ')"
+    assert_equals "sparse inventory header names both libraries in order" "$SPARSE_HEADER" "PAYLOAD ysoserial-0.0.6 sparse"
+
     # The sparse jar indexes only "Listed" but physically contains CommonsCollections6.
     # Its row must carry two columns, and the sparse column must be "+", not "-".
-    SPARSE_ROW="$(printf '%s\n' "$OUT" | grep -F 'CommonsCollections6' | head -1)"
-    SPARSE_ROW_TRIMMED="$(printf '%s' "$SPARSE_ROW" | sed 's/^\[+\] *//;s/[[:space:]]*$//' | tr -s ' ')"
-    assert_equals "sparse index does not hide a physically present payload" "$SPARSE_ROW_TRIMMED" "CommonsCollections6 + +"
+    SPARSE_ROW="$(line_containing "$OUT" 'CommonsCollections6' | tr -s ' ')"
+    assert_equals "sparse index does not hide a physically present payload" "$SPARSE_ROW" "CommonsCollections6 + +"
 
     run_bs yso --no-color --yso "$FROHOFF" --yso "$BOUNDARY_OUT/lazy.jar"
-    LAZY_ROW="$(printf '%s\n' "$OUT" | grep -F 'CommonsCollections6' | head -1)"
-    LAZY_ROW_TRIMMED="$(printf '%s' "$LAZY_ROW" | sed 's/^\[+\] *//;s/[[:space:]]*$//' | tr -s ' ')"
-    assert_equals "a library with an unusable index is marked unknown" "$LAZY_ROW_TRIMMED" "CommonsCollections6 + ?"
+    LAZY_HEADER="$(line_containing "$OUT" 'PAYLOAD' | tr -s ' ')"
+    assert_equals "lazy inventory header names both libraries in order" "$LAZY_HEADER" "PAYLOAD ysoserial-0.0.6 lazy"
+
+    LAZY_ROW="$(line_containing "$OUT" 'CommonsCollections6' | tr -s ' ')"
+    assert_equals "a library with an unusable index is marked unknown" "$LAZY_ROW" "CommonsCollections6 + ?"
     assert_contains "an unusable index is explained" "$OUT" "still used for payload creation"
 
     # A single-library inventory must have exactly one library column, and its common
     # gadget must be marked present. Comparing the whole row as a literal means a table
     # that wrongly lists two jars cannot pass.
     run_bs yso --no-color --yso "$FROHOFF"
-    SINGLE_ROW="$(printf '%s\n' "$OUT" | grep -F 'CommonsCollections6' | head -1)"
-    SINGLE_ROW_TRIMMED="$(printf '%s' "$SINGLE_ROW" | sed 's/^\[+\] *//;s/[[:space:]]*$//' | tr -s ' ')"
-    assert_equals "single library row has one present column" "$SINGLE_ROW_TRIMMED" "CommonsCollections6 +"
+    SINGLE_HEADER="$(line_containing "$OUT" 'PAYLOAD' | tr -s ' ')"
+    assert_equals "single library header has one column" "$SINGLE_HEADER" "PAYLOAD ysoserial-0.0.6"
+
+    SINGLE_ROW="$(line_containing "$OUT" 'CommonsCollections6' | tr -s ' ')"
+    assert_equals "single library row has one present column" "$SINGLE_ROW" "CommonsCollections6 +"
 
 else
     echo "SKIP: attribution fixtures not built"
