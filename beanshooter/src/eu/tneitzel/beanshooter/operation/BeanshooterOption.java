@@ -562,10 +562,23 @@ public enum BeanshooterOption implements Option {
 
     YSO("--yso",
         "location of ysoserial.jar for deserialization attacks",
-        Arguments.store(),
+        Arguments.append(),
         OptionGroup.ACTION,
         ArgType.STRING,
-        "yso-path");
+        "yso-path"),
+
+    YSO_PREFER("--yso-prefer",
+               "try this ysoserial library first (identifier or index); fallback stays enabled",
+               Arguments.store(),
+               OptionGroup.ACTION,
+               ArgType.STRING,
+               "id"),
+
+    YSO_NO_FALLBACK("--yso-no-fallback",
+                    "use only the first matching ysoserial library",
+                    Arguments.storeTrue(),
+                    OptionGroup.ACTION,
+                    ArgType.BOOL);
 
     private final String name;
     private final String description;

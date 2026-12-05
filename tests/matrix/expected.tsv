@@ -1,0 +1,26 @@
+gadget	jdk	libs	gate	outcome	reason
+CommonsCollections6	8	cc3	default	EXEC	payload command created the marker file
+CommonsCollections6	11	cc3	default	EXEC	payload command created the marker file
+CommonsCollections6	17	cc3	default	EXEC	payload command created the marker file
+CommonsCollections6	21	cc3	default	EXEC	payload command created the marker file
+CommonsCollections6	25	cc3	default	EXEC	payload command created the marker file
+CommonsCollections5	8	cc3	default	EXEC	payload command created the marker file
+CommonsCollections5	11	cc3	default	EXEC	payload command created the marker file
+CommonsCollections5	17	cc3	default	READ_NO_EXEC	canary arrived, marker absent (chain did not fire)
+CommonsCollections5	21	cc3	default	READ_NO_EXEC	canary arrived, marker absent (chain did not fire)
+CommonsCollections7	8	cc3	default	EXEC	marker created before the canary element was read
+CommonsCollections7	17	cc3	default	EXEC	marker created before the canary element was read
+CommonsCollections2	8	cc4	open	EXEC	marker created before the canary element was read
+CommonsCollections2	17	cc4	open	EXEC	marker created before the canary element was read
+CommonsCollections8	8	cc4	open	EXEC	marker created before the canary element was read
+CommonsCollections12	8	cc3	default	EXEC	payload command created the marker file
+CommonsCollections12	17	cc3	default	READ_NO_EXEC	canary arrived, marker absent (chain did not fire)
+CommonsBeanutils1	8	bu	open	EXEC	marker created before the canary element was read
+CommonsBeanutils1	17	bu	open	EXEC	marker created before the canary element was read
+CommonsBeanutils1	17	bu	default	READ_REJECTED	target read the payload and refused TemplatesImpl (gate closed)
+Groovy1	8	groovy	default	EXEC	marker created before the canary element was read
+Groovy1	17	groovy	default	READ_NO_EXEC	payload delivered, a gadget class is absent on the target
+Spring1	8	mixed	default	READ_REJECTED	target read the payload and refused TemplatesImpl (gate closed)
+Spring1	17	mixed	default	READ_REJECTED	target read the payload and refused TemplatesImpl (gate closed)
+URLDNS	8	none	default	READ_NO_EXEC	canary arrived, marker absent (chain did not fire)
+URLDNS	17	none	default	READ_NO_EXEC	canary arrived, marker absent (chain did not fire)

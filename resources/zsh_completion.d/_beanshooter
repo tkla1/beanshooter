@@ -71,6 +71,7 @@ _beanshooter() {
         'invoke:invoke an MBean method'
         'list:list MBeans'
         'serial:deserialization attack'
+        'yso:list the payloads of the configured ysoserial libraries'
         'stager:start a stager server'
         'undeploy:undeploy an MBean'
         'diagnostic:interact with the DiagnosticCommand MBean'
@@ -133,7 +134,13 @@ _beanshooter() {
                         '--preauth[use pre-auth deserialization]' \
                         '--no-canary[skip the canary check]' \
                         '--yso[ysoserial jar]:file:_files' \
+                        '--yso-prefer[try this ysoserial library first]:id:' \
+                        '--yso-no-fallback[use only the first matching ysoserial library]' \
                         $auth_opts $conn_opts $target_opts $general_opts && ret=0 ;;
+                yso)
+                    _arguments -s \
+                        '--yso[ysoserial jar]:file:_files' \
+                        $general_opts && ret=0 ;;
                 deploy)
                     _arguments -s '1:host:_hosts' '2:port:' '3:class name:' '4:object name:' \
                         $auth_opts '--jar-file[jar file to deploy]:file:_files' \

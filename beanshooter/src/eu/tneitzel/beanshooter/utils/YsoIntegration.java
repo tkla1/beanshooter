@@ -5,10 +5,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.Serializable;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.net.MalformedURLException;
-import java.net.URL;
-import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.Arrays;
@@ -20,7 +16,6 @@ import com.sun.org.apache.xalan.internal.xsltc.runtime.AbstractTranslet;
 import com.sun.org.apache.xalan.internal.xsltc.trax.TemplatesImpl;
 import com.sun.org.apache.xalan.internal.xsltc.trax.TransformerFactoryImpl;
 
-import eu.tneitzel.beanshooter.cli.ArgumentHandler;
 import eu.tneitzel.beanshooter.exceptions.ExceptionHandler;
 import eu.tneitzel.beanshooter.io.Logger;
 import eu.tneitzel.beanshooter.mbean.MBean;
@@ -50,30 +45,15 @@ public class YsoIntegration
     private static final String[] templateGadgets = new String[] { "template-exec", "template-upload", "template-tonka" };
 
     /**
-     * Just a small wrapper around the URLClassLoader creation. Checks the existence of the specified file
-     * path before creating a class loader around it.
-     *
-     * @return URLClassLoader for ysoserial classes
-     * @throws MalformedURLException when the specified file system path exists, but is invalid
-     */
-    private static URLClassLoader getClassLoader() throws MalformedURLException
-    {
-        File ysoJar = new File((String)ArgumentHandler.require(BeanshooterOption.YSO));
-
-        if (!ysoJar.exists())
-        {
-            ExceptionHandler.ysoNotPresent(BeanshooterOption.YSO.getValue());
-        }
-
-        return new URLClassLoader(new URL[] {ysoJar.toURI().toURL()});
-    }
-
-    /**
-     * Loads ysoserial using and separate URLClassLoader and invokes the makePayloadObject function by using
+     * Loads ysoserial using a separate URLClassLoader and invokes the makePayloadObject function by using
      * reflection. The result is a ysoserial gadget as it would be created on the command line.
      *
      * If the requested gadget is contained within templateGadgets, we create the gadget on our own (of course
      * still with the help of the ysoserial source code - copy and paste).
+     *
+     * Payload creation is delegated to the YsoRegistry, which may hold more than one ysoserial library and
+     * which decides which of them is used for the current gadget. This allows beanshooter to use the
+     * capabilities of multiple ysoserial forks at once.
      *
      * @param gadget name of the desired gadget
      * @param command command specification for the desired gadget
@@ -81,35 +61,43 @@ public class YsoIntegration
      */
     public static Object getPayloadObject(String gadget, String command)
     {
-        Object ysoPayload = null;
-
         if (Arrays.asList(templateGadgets).contains(gadget))
         {
             return getTemplateGadget(gadget, command);
         }
 
-        try
+        YsoRegistry registry = YsoRegistry.getInstance();
+        registry.warnIncompatible();
+
+        Logger.print("Creating ysoserial payload...");
+
+        YsoResolution resolution = registry.resolve(gadget, command);
+
+        if (resolution.isSuccess())
         {
-            URLClassLoader ucl = getClassLoader();
-
-            Class<?> yso = Class.forName("ysoserial.payloads.ObjectPayload$Utils", true, ucl);
-            Method method = yso.getDeclaredMethod("makePayloadObject", new Class[] {String.class, String.class});
-
-            Logger.print("Creating ysoserial payload...");
-            ysoPayload = method.invoke(null, new Object[] {gadget, command});
+            YsoReporter.success(resolution);
+            return resolution.getPayload();
         }
 
-        catch( Exception  e)
+        Logger.printlnPlain(" failed.");
+
+        if (resolution.isNoCandidate())
         {
-            Logger.printlnPlain(" failed.");
-            Logger.eprintlnMixedYellow("Caught unexpected", e.getClass().getName(), "during gadget generation.");
-            Logger.eprintMixedBlue("You probably specified", "a wrong gadget name", "or an ");
-            Logger.eprintlnPlainBlue("invalid gadget argument.");
-            Utils.exit(e);
+            YsoReporter.noCandidate(resolution);
+            Utils.exit();
+            return null;
         }
 
-        Logger.printlnPlain(" done.");
-        return ysoPayload;
+        if (resolution.isFatal())
+        {
+            YsoReporter.fatal(resolution);
+            Utils.exit();
+            return null;
+        }
+
+        YsoReporter.failed(resolution);
+        Utils.exit();
+        return null;
     }
 
     /**

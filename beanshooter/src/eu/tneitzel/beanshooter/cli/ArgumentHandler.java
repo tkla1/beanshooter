@@ -73,7 +73,7 @@ public class ArgumentHandler
      */
     private void initialize()
     {
-        config = loadConfig(args.get(BeanshooterOption.GLOBAL_CONFIG.name()));
+        config = loadConfig(args.getString(BeanshooterOption.GLOBAL_CONFIG.getName().replaceFirst("--", "").replace("-", "_")));
         OptionHandler.prepareOptions(args, config);
 
         if( BeanshooterOption.GLOBAL_NO_COLOR.getBool() )

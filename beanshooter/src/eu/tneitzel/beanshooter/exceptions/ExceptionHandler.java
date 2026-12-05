@@ -611,6 +611,25 @@ public class ExceptionHandler {
         Utils.exit();
     }
 
+    /**
+     * Prints a diagnostic for an explicitly supplied but empty --yso value.
+     */
+    public static void ysoEmpty()
+    {
+        Logger.eprintlnMixedBlue("The", "--yso", "option was specified without a path.");
+        Logger.eprintlnMixedYellow("Provide the path to a ysoserial jar or omit the", "option", "to use the configuration file.");
+        Utils.exit();
+    }
+
+    /**
+     * Returns the API requirement that a ysoserial library has to satisfy. Printed next to a
+     * skipped library so the reason is actionable, rather than only naming the failing class.
+     */
+    public static String ysoRequirement()
+    {
+        return "requires ysoserial.payloads.ObjectPayload$Utils.makePayloadObject(String, String)";
+    }
+
     public static void deserialClassNotFound(ClassNotFoundException e)
     {
         if( e.getMessage().contains("DeserializationCanary") ) {

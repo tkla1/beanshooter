@@ -50,7 +50,7 @@ function _beanshooter()
     gadgets="$gadgets JRMPClient JRMPListener JSON1 JavassistWeld1 Jdk7u21 Jython1 MozillaRhino1 MozillaRhino2"
     gadgets="$gadgets Myfaces1 Myfaces2 ROME Spring1 Spring2 URLDNS Vaadin1 Wicket1"
 
-    operations="attr brute deploy enum info invoke list serial stager undeploy diagnostic hotspot mlet recorder tomcat tonka jolokia model standard"
+    operations="attr brute deploy enum info invoke list serial yso stager undeploy diagnostic hotspot mlet recorder tomcat tonka jolokia model standard"
     sasl_mechanisms="plain digest cram gssapi ntlm"
     general_opts="--help --config --verbose --plugin --no-color --stack-trace"
     conn_opts="--follow --ssl --jmxmp --sasl --jolokia --jolokia-proxy --jolokia-proxy-user --jolokia-proxy-password --jolokia-endpoint"
@@ -172,9 +172,15 @@ function _beanshooter()
         opts="--preauth"
         opts="$opts --no-canary"
         opts="$opts --yso"
+        opts="$opts --yso-prefer"
+        opts="$opts --yso-no-fallback"
         opts="$opts $auth_opts"
         opts="$opts $conn_opts"
         opts="$opts $target_opts"
+        opts="$opts $general_opts"
+
+    elif [[ ${words[1]} == "yso" ]]; then
+        opts="--yso"
         opts="$opts $general_opts"
 
     elif [[ ${words[1]} == "serial" ]] && [[ $args -eq 4 ]]; then

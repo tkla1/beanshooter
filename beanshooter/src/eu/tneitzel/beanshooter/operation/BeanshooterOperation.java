@@ -346,8 +346,19 @@ public enum BeanshooterOperation implements Operation {
             BeanshooterOption.SERIAL_GADGET_NAME,
             BeanshooterOption.SERIAL_GADGET_CMD,
             BeanshooterOption.YSO,
+            BeanshooterOption.YSO_PREFER,
+            BeanshooterOption.YSO_NO_FALLBACK,
             BeanshooterOption.SERIAL_PREAUTH,
             BeanshooterOption.SERIAL_NO_CANARY,
+    }),
+
+    YSO("yso", "list the payloads of the configured ysoserial libraries", new Option[] {
+            BeanshooterOption.GLOBAL_CONFIG,
+            BeanshooterOption.GLOBAL_VERBOSE,
+            BeanshooterOption.GLOBAL_PLUGIN,
+            BeanshooterOption.GLOBAL_NO_COLOR,
+            BeanshooterOption.GLOBAL_STACK_TRACE,
+            BeanshooterOption.YSO,
     }),
 
     STAGER("stager", "start a stager server to deliver MBeans", new Option[] {

@@ -29,7 +29,7 @@ COPY --from=jdk-builder /jdk /usr/lib/jvm/java-11-openjdk
 RUN set -ex \
     && ln -s /usr/lib/jvm/java-11-openjdk/bin/java /usr/bin/java \
     && adduser -g '' -D -u 1000 beanshooter-user                 \
-    && wget -O /opt/yso.jar https://github.com/frohoff/ysoserial/releases/latest/download/ysoserial-all.jar
+    && wget -O /opt/yso.jar https://github.com/Y4er/ysoserial/releases/latest/download/ysoserial-0.0.6-SNAPSHOT-all.jar
 
 USER beanshooter-user:beanshooter-user
 

@@ -73,5 +73,6 @@ testers:
   - ./enum/tricot.yml
   - ./list/tricot.yml
   - ./serial/tricot.yml
+  - ./serial/yso/tricot.yml
   - ./attr/tricot.yml
   - ./info/tricot.yml

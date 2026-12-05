@@ -1,0 +1,116 @@
+tester:
+  title: multi library ysoserial support
+  description: |-
+    Perform tests on the yso action and on repeated --yso handling.
+
+    The test suite ships a single ysoserial jar, so these tests cover the single
+    library path, identifier de-duplication and the unknown gadget failure. The
+    behaviour that requires two different jars (selecting the library that provides
+    a gadget, fallback after a failed candidate, command quoting demotion and
+    skipping an incompatible library) is covered by tests/verify-multi-yso.sh,
+    because tricot cannot provision a second fixture here.
+
+  id: '01-06-04'
+  groups:
+    - serial
+    - yso
+  id_pattern: '01-06-04-{:02}'
+
+variables:
+  file: multi-yso.txt
+
+tests:
+  - title: Inventory of one library
+    description: |-
+      List the payloads of the configured library. The action must not contact a
+      target and must not require positional arguments.
+
+    command:
+      - beanshooter
+      - yso
+      - ${OPTIONS}
+      - --yso
+      - /opt/yso.jar
+
+    validators:
+      - error: False
+      - contains:
+          values:
+            - Configured ysoserial libraries
+            - PAYLOAD
+            - CommonsCollections6
+
+
+  - title: Repeated --yso does not fail
+    description: |-
+      Specifying the same library twice must de-duplicate it by path instead of
+      listing or using it twice.
+
+    command:
+      - beanshooter
+      - yso
+      - ${OPTIONS}
+      - --yso
+      - /opt/yso.jar
+      - --yso
+      - /opt/yso.jar
+
+    validators:
+      - error: False
+      - contains:
+          values:
+            - Configured ysoserial libraries
+            - PAYLOAD
+      - not_contains:
+          values:
+            - '-2'
+
+
+  - title: Serial with a single library keeps the old output
+    description: |-
+      With one configured library the success message must stay exactly "done."
+      without a library identifier.
+
+    command:
+      - beanshooter
+      - serial
+      - ${TARGET_UNAUTH}
+      - ${OPTIONS}
+      - CommonsCollections6
+      - 'touch ${volume-d}/${file}'
+      - --yso
+      - /opt/yso.jar
+
+    validators:
+      - error: False
+      - contains:
+          values:
+            - Creating ysoserial payload... done.
+            - Deserialization attack was probably successful
+      - file_exists:
+          cleanup: True
+          files:
+            - '${volume}/${file}'
+
+
+  - title: Unknown gadget
+    description: |-
+      Requesting a gadget that the configured library does not provide must fail
+      with a message that points at the yso action.
+
+    command:
+      - beanshooter
+      - serial
+      - ${TARGET_UNAUTH}
+      - ${OPTIONS}
+      - NotAGadget
+      - 'id'
+      - --yso
+      - /opt/yso.jar
+
+    validators:
+      - error: True
+      - contains:
+          values:
+            - None of the configured ysoserial libraries provides the gadget
+            - Use the

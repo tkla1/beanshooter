@@ -26,5 +26,5 @@ tests:
       - error: True
       - contains:
           values:
-            - Caught unexpected java.lang.reflect.InvocationTargetException
-            - You probably specified a wrong gadget name or an invalid gadget argument
+            - None of the configured ysoserial libraries provides the gadget
+            - Use the yso action to display the payloads of the configured libraries

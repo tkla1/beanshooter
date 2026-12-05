@@ -37,6 +37,81 @@ Prebuild packages for the development branch are created automatically and can b
 to your ``ysoserial.jar`` file as additional argument (e.g. ``--yso /opt/ysoserial.jar``) or you change the
 default path within the [beanshooter configuration file](./beanshooter/config.properties) before building the project.
 
+The ``--yso`` option can be specified multiple times to configure several *ysoserial* libraries at once:
+
+```
+$ beanshooter serial 10.0.0.1 9010 CommonsCollections6 'id' \
+      --yso /opt/ysoserial-frohoff.jar \
+      --yso /opt/ysoserial-y4er.jar \
+      --yso /opt/ysoserial-bishopfox.jar
+```
+
+*beanshooter* then creates the requested payload with the first configured library that contains the corresponding
+gadget. If that library fails to create the payload, the next matching library is tried. A library that does not
+provide the required entry point is skipped with a warning instead of aborting the attack. The library that was used
+is shown after the payload was created:
+
+```
+[+] 	Creating ysoserial payload... done. (y4er)
+```
+
+The following options control this behaviour:
+
+* ``--yso-prefer <id|index>`` — try the specified library first. Fallback to the other libraries stays enabled.
+  The index refers to the configured order (the order shown by ``beanshooter yso``), not to the subset that
+  provides the requested gadget.
+* ``--yso-no-fallback`` — use only the first matching library and fail if it cannot create the payload.
+
+Each occurrence also accepts a comma separated list, and the configuration file may set ``yso`` the same way
+(``yso=/opt/a.jar,/opt/b.jar``). A value containing a comma is treated as a single path while that path exists,
+so a Windows directory such as ``C:\tools,libs`` does not need escaping.
+
+The ``yso`` action prints which payloads are provided by the configured libraries and does not contact a target:
+
+```
+$ beanshooter yso --yso /opt/ysoserial-frohoff.jar --yso /opt/ysoserial-y4er.jar
+
+[+] Configured ysoserial libraries:
+[+] 	[0] ysoserial-0.0.6 (2c9bddd6a1a4) /opt/ysoserial-frohoff.jar
+[+] 	[1] y4er (da275420fa99)            /opt/ysoserial-y4er.jar
+[+]
+[+] PAYLOAD                                 ysoserial-0.0.6  y4er*
+[+] -------------------------------------------------------------------
+[+] AspectJWeaver                           +                +
+[+] Ceylon                                  -                +
+[+] CommonsCollections8                     -                +
+```
+
+The leading number is the index that `--yso-prefer` accepts. It always refers to the configured order shown
+here, not to the subset of libraries that can serve a particular gadget, so it does not shift when you ask for
+a gadget that only some libraries provide.
+
+The value in parentheses identifies the jar: the manifest version when the jar declares one, and otherwise a
+SHA-256 prefix of the file. None of the well known forks declares an `Implementation-Version`, and at least one
+release tag has been moved in place, so the digest is what actually distinguishes two builds.
+
+A `?` in a library's column means its payload list could not be built. The library is still used;
+the table is a convenience, not the source of truth for whether a gadget is available.
+
+*beanshooter* only relies on the stable ``ysoserial.payloads.ObjectPayload$Utils.makePayloadObject(String, String)``
+entry point, so any jar that provides it can be used. The original
+[frohoff](https://github.com/frohoff/ysoserial) jar and the [Y4er](https://github.com/Y4er/ysoserial) fork both do.
+The Y4er fork adds ``CommonsCollections8``, ``CommonsCollections12``, ``Jython2``, ``Ceylon`` and several
+``CommonsBeanutils`` variants, and supports ``CLASS:<name>``/``FILE:<path>`` template commands (those are resolved
+through the thread context class loader, which *beanshooter* sets while the payload is generated).
+Forks that renamed the package (e.g. *JYso*) or changed the method signature (e.g. *ysoserial-modified*) are **not**
+compatible and are skipped when several libraries are configured.
+
+Because no fork is a strict superset of the others, configuring several libraries is usually worthwhile. The Y4er
+fork shades *spring-core* 3.2.3 and therefore cannot generate ``Spring1``/``Spring2``, which the frohoff jar can. Its
+``Jackson1/2`` and ``Fastjson1/2`` payloads fail on JDK 15+ (``BadAttributeValueExpException.val`` became a
+``String``), and ``CommonsCollections12`` needs a JavaScript engine on the target. In these cases *beanshooter* falls
+back to the next configured library automatically.
+
+The Y4er fork additionally embeds commands into generated Java source without escaping double quotes, so commands
+that contain a ``"`` fail to compile. Such libraries are marked with ``*`` in the ``yso`` output and are tried last
+when the command contains a double quote.
+
 *beanshooter* supports autocompletion for *bash* and *zsh*. To take advantage of autocompletion, you need to have the
 [completion-helpers](https://github.com/qtc-de/completion-helpers) project installed. If setup correctly, just
 copying the [completion script](/resources/bash_completion.d/beanshooter) to your ``~/.bash_completion.d`` folder enables
