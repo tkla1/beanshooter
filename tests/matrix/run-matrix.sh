@@ -361,6 +361,22 @@ done < <(cells)
 printf '\n'
 
 if [[ "$MODE" == "record" ]]; then
+    # A fast record covers a subset of the cells, so writing it over the full
+    # table would silently delete every row the subset does not contain. That is
+    # not hypothetical: a `--record --fast` run used to check the fast-cell count
+    # truncated the committed 25-cell table to 12. A subset record is therefore
+    # written to its own file and never to the committed table.
+    if [[ "$FAST" -eq 1 ]]; then
+        target="$MATRIX_DIR/expected-fast.tsv"
+        {
+            printf 'gadget\tjdk\tlibs\tgate\toutcome\treason\n'
+            printf '%s\n' "${rows[@]}"
+        } > "$target"
+        printf 'recorded %d cells to %s\n' "${#rows[@]}" "$target"
+        printf 'the full table %s is untouched; --verify always reads the full one\n' "$EXPECTED"
+        exit 0
+    fi
+
     {
         printf 'gadget\tjdk\tlibs\tgate\toutcome\treason\n'
         printf '%s\n' "${rows[@]}"

@@ -1,2 +1,5 @@
 target/
 *.class
+# A --record --fast subset run writes here. It covers only some cells, so it is
+# never the oracle; the committed expected.tsv is.
+expected-fast.tsv
