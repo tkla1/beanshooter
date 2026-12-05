@@ -291,11 +291,13 @@ printf 'yso=%s\n' "$FROHOFF_NATIVE" > "$CONFIG"
 run_bs yso --no-color --config "$CONFIG"
 assert_contains "config file supplies a single library" "$OUT" "ysoserial-0.0.6"
 assert_contains "config file library is compatible" "$OUT" "PAYLOAD"
+assert_rc "config file inventory succeeds" "$RC" 0
 
 printf 'yso=%s,%s\n' "$FROHOFF_NATIVE" "$Y4ER_NATIVE" > "$CONFIG"
 run_bs yso --no-color --config "$CONFIG"
 assert_contains "config file accepts a comma separated list" "$OUT" "ysoserial-0.0.6"
 assert_contains "config file list includes the second library" "$OUT" "y4er ("
+assert_rc "config file list inventory succeeds" "$RC" 0
 
 run_bs serial 127.0.0.1 1 CommonsCollections8 id --no-color --config "$CONFIG"
 assert_contains "config list resolves a gadget only the second library has" "$OUT" "done. (y4er)"
@@ -327,11 +329,17 @@ if [[ -x "$BOUNDARY_SRC/mkfixtures.sh" ]]; then
 
     "$JAVAC_BIN" "${RELEASE_FLAGS[@]}" -nowarn -cp "$BS_JAR_NATIVE" -d "$BOUNDARY_NATIVE"         "$BOUNDARY_NATIVE/BoundaryTest.java" >/dev/null 2>&1
 
-    for fixture in error-on-init error-on-invoke; do
+    for fixture in error-on-init error-on-invoke hostile-message; do
         OUT="$("$JAVA_BIN" -cp "$BS_JAR_NATIVE$CP_SEP$BOUNDARY_NATIVE" BoundaryTest             "$(to_native "$BOUNDARY_OUT/$fixture.jar")" 2>&1)"
         assert_contains "$fixture returns instead of escaping" "$OUT" "RETURNED: success=false"
         assert_not_contains "$fixture does not escape" "$OUT" "ESCAPED"
     done
+
+    # A throwable whose getMessage() itself throws must still be describable.
+    OUT="$("$JAVA_BIN" -cp "$BS_JAR_NATIVE$CP_SEP$BOUNDARY_NATIVE" BoundaryTest             "$(to_native "$BOUNDARY_OUT/hostile-message.jar")" 2>&1)"
+    assert_not_contains "hostile getMessage does not escape" "$OUT" "ESCAPED"
+    assert_not_contains "hostile getMessage does not surface as an internal error" "$OUT" "Internal error"
+    assert_contains "hostile getMessage is replaced by a placeholder" "$OUT" "message unavailable"
 
 else
     echo "SKIP: boundary fixture builder not present at $BOUNDARY_SRC/mkfixtures.sh"

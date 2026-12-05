@@ -92,12 +92,40 @@ public class YsoJar
 
         catch (MalformedURLException e)
         {
-            fail("MalformedURLException", e.getMessage());
+            fail("MalformedURLException", messageOf(e));
         }
 
         catch (Throwable t)
         {
-            fail(t.getClass().getName(), t.getMessage());
+            fail(t.getClass().getName(), messageOf(t));
+        }
+    }
+
+    /**
+     * Reads the message of an arbitrary throwable without letting the throwable decide
+     * whether that succeeds.
+     *
+     * The throwable may come from a foreign class loader, and an exception class is free to
+     * override getMessage() with an implementation that throws. Reporting a failure must not
+     * turn into a second failure, so this is the only place a message is read.
+     *
+     * @param t throwable to describe
+     * @return the message, or a placeholder when it cannot be obtained
+     */
+    private static String messageOf(Throwable t)
+    {
+        if (t == null)
+            return "(no exception)";
+
+        try
+        {
+            String message = t.getMessage();
+            return message == null ? "(no message)" : message;
+        }
+
+        catch (Throwable ignored)
+        {
+            return "(message unavailable)";
         }
     }
 
@@ -264,6 +292,9 @@ public class YsoJar
                 currentThread.setContextClassLoader(previousClassLoader);
             }
 
+            // The iteration is inside the guarded block on purpose: the returned set comes from
+            // the foreign class loader, and its iterator can throw an Error as well as any
+            // exception. Indexing must never be able to escape into the caller.
             for (Object payloadClass : classes)
             {
                 Class<?> clazz = (Class<?>) payloadClass;
@@ -277,7 +308,7 @@ public class YsoJar
                 indexingFailed = true;
         }
 
-        catch (Exception | LinkageError e)
+        catch (Throwable t)
         {
             // A jar that cannot be indexed still remains usable for generation, so this is
             // deliberately not treated as an incompatibility. The jar is also not excluded
@@ -432,9 +463,9 @@ public class YsoJar
             cause = unwrapWrapper(cause);
 
             if (isRetryableCause(cause))
-                return YsoGenerationResult.retryable(cause.getClass().getName(), cause.getMessage());
+                return YsoGenerationResult.retryable(cause.getClass().getName(), messageOf(cause));
 
-            return YsoGenerationResult.fatal(cause.getClass().getName(), cause.getMessage());
+            return YsoGenerationResult.fatal(cause.getClass().getName(), messageOf(cause));
         }
     }
 
@@ -462,12 +493,32 @@ public class YsoJar
     {
         if (cause instanceof IllegalArgumentException
                 && cause.getCause() != null
-                && "Failed to construct payload".equals(cause.getMessage()))
+                && "Failed to construct payload".equals(messageOrNull(cause)))
         {
             return cause.getCause();
         }
 
         return cause;
+    }
+
+    /**
+     * Like messageOf, but returns null instead of a placeholder so that a message comparison
+     * cannot accidentally match a placeholder.
+     *
+     * @param t throwable to describe
+     * @return the message, or null when it is absent or cannot be obtained
+     */
+    private static String messageOrNull(Throwable t)
+    {
+        try
+        {
+            return t.getMessage();
+        }
+
+        catch (Throwable ignored)
+        {
+            return null;
+        }
     }
 
     /**
