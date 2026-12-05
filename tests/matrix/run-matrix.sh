@@ -3,11 +3,11 @@
 #
 # Runs one beanshooter `serial` invocation per (gadget, target JDK, library set,
 # TemplatesImpl gate) cell against a purpose-built target server, classifies the
-# outcome into one of four states, and either RECORDS the result or ASSERTS it.
+# outcome into one of five states, and either RECORDS the result or ASSERTS it.
 #
 #   bash tests/matrix/run-matrix.sh --record          # first run: writes expected.tsv
 #   bash tests/matrix/run-matrix.sh --verify          # later runs: fails on any diff
-#   bash tests/matrix/run-matrix.sh --record --fast   # 6-cell subset, for a quick loop
+#   bash tests/matrix/run-matrix.sh --record --fast   # 12-cell subset, for a quick loop
 #
 # Why a separate server instead of the published jmx-example-server image: that
 # image is a single JDK 11 with one library set and hardcoded ports 9010/1090/4444,
