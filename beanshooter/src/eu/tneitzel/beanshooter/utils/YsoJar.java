@@ -95,9 +95,9 @@ public class YsoJar
             fail("MalformedURLException", e.getMessage());
         }
 
-        catch (Exception | LinkageError e)
+        catch (Throwable t)
         {
-            fail(e.getClass().getName(), e.getMessage());
+            fail(t.getClass().getName(), t.getMessage());
         }
     }
 
@@ -390,14 +390,17 @@ public class YsoJar
      */
     public YsoGenerationResult generate(String gadget, String command)
     {
-        if (!isCompatible())
-            return YsoGenerationResult.retryable(failureType, failureMessage);
-
         Thread currentThread = Thread.currentThread();
         ClassLoader previousClassLoader = currentThread.getContextClassLoader();
 
         try
         {
+            // The compatibility check is inside the boundary on purpose: inspection loads
+            // classes from the jar, and a static initialiser in a hostile or broken jar can
+            // throw an Error that must not escape into the caller.
+            if (!isCompatible())
+                return YsoGenerationResult.retryable(failureType, failureMessage);
+
             Class<?> utils = Class.forName(UTILS_CLASS, true, loader);
             Method method = utils.getDeclaredMethod("makePayloadObject", new Class[] {String.class, String.class});
 

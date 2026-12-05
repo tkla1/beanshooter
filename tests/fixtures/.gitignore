@@ -1,0 +1,5 @@
+# Build products of mkfixtures.sh and of the boundary test compile.
+classes-static/
+classes-invoke/
+out/
+*.class

@@ -20,10 +20,33 @@ BF="$FIXTURES/bf.jar"
 MODERN="$FIXTURES/modern.jar"
 
 JAVA_BIN="java"
+JAVAC_BIN="javac"
+JAVAP_BIN="javap"
 
 if [[ -n "${JAVA_HOME:-}" ]]; then
     JAVA_BIN="$JAVA_HOME/bin/java"
+    JAVAC_BIN="$JAVA_HOME/bin/javac"
+    JAVAP_BIN="$JAVA_HOME/bin/javap"
 fi
+
+# java -cp uses ; on Windows and : everywhere else.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) CP_SEP=";" ;;
+    *) CP_SEP=":" ;;
+esac
+
+# The JVM and javac are native programs: they cannot read MSYS paths such as /c/...
+# This converts a path for them without touching file contents.
+to_native()
+{
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m "$1"
+    else
+        printf '%s' "$1"
+    fi
+}
+
+
 
 PASS=0
 FAIL=0
@@ -56,9 +79,16 @@ else
     )
 fi
 
+# Runs beanshooter and records both its output and its exit status in OUT and RC.
+# The status is deliberately not discarded: several cases assert that a run fails,
+# and a nominal success case must not silently pass when the process crashed after
+# printing a matching line.
 run_bs()
 {
-    "$JAVA_BIN" "${FLAGS[@]}" -jar "$BS_JAR" "$@" 2>&1 || true
+    set +e
+    OUT="$("$JAVA_BIN" "${FLAGS[@]}" -jar "$BS_JAR" "$@" 2>&1)"
+    RC=$?
+    set -e
 }
 
 require_file()
@@ -104,6 +134,24 @@ assert_not_contains()
     fi
 }
 
+assert_rc()
+{
+    local name="$1"
+    local actual="$2"
+    local expected="$3"
+
+    if [[ "$actual" == "$expected" ]]; then
+        echo "PASS: $name"
+        PASS=$((PASS + 1))
+
+    else
+        echo "FAIL: $name"
+        echo "  expected exit status: $expected"
+        echo "  actual exit status:   $actual"
+        FAIL=$((FAIL + 1))
+    fi
+}
+
 assert_equals()
 {
     local name="$1"
@@ -129,75 +177,96 @@ require_file "$BF"
 
 echo "== 1. inventory is offline and lists the configured libraries =="
 
-OUT="$(run_bs yso --no-color --yso "$FROHOFF" --yso "$Y4ER")"
+run_bs yso --no-color --yso "$FROHOFF" --yso "$Y4ER"
 assert_contains "inventory header" "$OUT" "Configured ysoserial libraries:"
 assert_contains "inventory lists frohoff" "$OUT" "ysoserial-0.0.6"
 assert_contains "inventory lists y4er" "$OUT" "y4er"
 assert_contains "inventory has PAYLOAD column" "$OUT" "PAYLOAD"
 assert_contains "inventory row for the common gadget" "$OUT" "CommonsCollections6"
 assert_contains "inventory marks template style fork" "$OUT" "y4er*"
+assert_contains "inventory prints the configured index" "$OUT" "[0]"
+assert_rc "inventory run succeeds" "$RC" 0
 
-OUT="$(run_bs yso --no-color --yso "$FROHOFF")"
+run_bs yso --no-color --yso "$FROHOFF"
 assert_not_contains "inventory does not connect to a target" "$OUT" "Target"
+assert_rc "single library inventory succeeds" "$RC" 0
 assert_not_contains "single library has no id suffix marker" "$OUT" "CommonsCollections6  +"
 
 echo "== 2. identifier de-duplication =="
 
-OUT="$(run_bs yso --no-color --yso "$FROHOFF" --yso "$FROHOFF")"
+run_bs yso --no-color --yso "$FROHOFF" --yso "$FROHOFF"
 assert_not_contains "a repeated identical path is de-duplicated" "$OUT" "ysoserial-0.0.6-2"
+assert_rc "repeated --yso succeeds" "$RC" 0
 
 echo "== 3. single library output is unchanged =="
 
-OUT="$(run_bs serial 127.0.0.1 1 CommonsCollections6 id --no-color --yso "$FROHOFF")"
+# Every serial case below targets 127.0.0.1:1, which is closed on purpose: the
+# assertions are about generation, so the run must reach the delivery step and
+# then fail with a connection error. Asserting exit status 1 therefore proves the
+# case got past generation; a generation failure would print a different message
+# and, more importantly, would not print the "done." line these cases assert.
+
+run_bs serial 127.0.0.1 1 CommonsCollections6 id --no-color --yso "$FROHOFF"
 assert_contains "single library success line is unchanged" "$OUT" "Creating ysoserial payload... done."
 assert_not_contains "single library success line carries no id" "$OUT" "done. ("
+assert_rc "single library run fails at delivery, not generation" "$RC" 1
 
 echo "== 4. fallback and preference =="
 
 # Spring1 is not generatable by y4er, so the request must fall back to frohoff.
-OUT="$(run_bs serial 127.0.0.1 1 Spring1 id --no-color --yso "$Y4ER" --yso "$FROHOFF")"
+run_bs serial 127.0.0.1 1 Spring1 id --no-color --yso "$Y4ER" --yso "$FROHOFF"
 assert_contains "fallback reaches the second library" "$OUT" "done. (ysoserial-0.0.6)"
 assert_contains "fallback reports the failed attempt" "$OUT" "failed to generate the payload"
+assert_rc "fallback run reaches delivery" "$RC" 1
+assert_contains "fallback failure is the closed port" "$OUT" "Target refused the connection"
 
-OUT="$(run_bs serial 127.0.0.1 1 Spring1 id --no-color --yso "$Y4ER" --yso "$FROHOFF" --yso-no-fallback)"
+run_bs serial 127.0.0.1 1 Spring1 id --no-color --yso "$Y4ER" --yso "$FROHOFF" --yso-no-fallback
 assert_contains "no-fallback turns the same case into a failure" "$OUT" "failed."
 assert_contains "no-fallback reports the single attempt" "$OUT" "failed to generate"
+assert_rc "no-fallback run fails" "$RC" 1
 
 # C3P02 exists only in the BishopFox fork.
-OUT="$(run_bs serial 127.0.0.1 1 C3P02 'http://127.0.0.1:8000/:Exploit' --no-color --yso "$FROHOFF" --yso "$BF")"
+run_bs serial 127.0.0.1 1 C3P02 'http://127.0.0.1:8000/:Exploit' --no-color --yso "$FROHOFF" --yso "$BF"
 assert_contains "gadget only in the second library is found" "$OUT" "done. (bf)"
+assert_rc "second-library lookup reaches delivery" "$RC" 1
 
-OUT="$(run_bs serial 127.0.0.1 1 CommonsCollections6 id --no-color --yso "$FROHOFF" --yso "$Y4ER" --yso-prefer y4er)"
+run_bs serial 127.0.0.1 1 CommonsCollections6 id --no-color --yso "$FROHOFF" --yso "$Y4ER" --yso-prefer y4er
 assert_contains "preference by identifier selects that library" "$OUT" "done. (y4er)"
+assert_rc "identifier preference reaches delivery" "$RC" 1
 
-OUT="$(run_bs serial 127.0.0.1 1 CommonsCollections6 id --no-color --yso "$FROHOFF" --yso "$Y4ER" --yso-prefer 1)"
+run_bs serial 127.0.0.1 1 CommonsCollections6 id --no-color --yso "$FROHOFF" --yso "$Y4ER" --yso-prefer 1
 assert_contains "preference by index selects the configured library" "$OUT" "done. (y4er)"
+assert_rc "index preference reaches delivery" "$RC" 1
 
 echo "== 5. command quoting demotion =="
 
-OUT="$(run_bs serial 127.0.0.1 1 CommonsCollections3 'cmd /c "echo hi"' --no-color --yso "$Y4ER" --yso "$FROHOFF")"
+run_bs serial 127.0.0.1 1 CommonsCollections3 'cmd /c "echo hi"' --no-color --yso "$Y4ER" --yso "$FROHOFF"
 assert_contains "quoted command avoids the template style library" "$OUT" "done. (ysoserial-0.0.6)"
+assert_rc "quoted command run reaches delivery" "$RC" 1
 
 echo "== 6. incompatible library is skipped, not fatal =="
 
 PIMPS="$ROOT/scratch/research-yso/pimps/target/ysoserial-modified.jar"
 
 if [[ -f "$PIMPS" ]]; then
-    OUT="$(run_bs serial 127.0.0.1 1 CommonsCollections6 id --no-color --yso "$PIMPS" --yso "$FROHOFF")"
+    run_bs serial 127.0.0.1 1 CommonsCollections6 id --no-color --yso "$PIMPS" --yso "$FROHOFF"
     assert_contains "incompatible library is reported" "$OUT" "Ignoring incompatible ysoserial library"
     assert_contains "resolution continues with the next library" "$OUT" "done. (ysoserial-0.0.6)"
+    assert_rc "incompatible library is skipped and delivery is attempted" "$RC" 1
 else
     echo "SKIP: pimps fixture not built at $PIMPS"
 fi
 
 echo "== 7. empty and unknown values =="
 
-OUT="$(run_bs yso --no-color --yso "")"
+run_bs yso --no-color --yso ""
 assert_contains "empty --yso is a usage error" "$OUT" "option was specified without a path"
+assert_rc "empty --yso fails" "$RC" 1
 
-OUT="$(run_bs serial 127.0.0.1 1 NotAGadget id --no-color --yso "$FROHOFF")"
+run_bs serial 127.0.0.1 1 NotAGadget id --no-color --yso "$FROHOFF"
 assert_contains "unknown gadget names the gadget" "$OUT" "provides the gadget NotAGadget"
 assert_contains "unknown gadget points at the inventory action" "$OUT" "yso action"
+assert_rc "unknown gadget fails" "$RC" 1
 
 echo "== 8. configuration file =="
 
@@ -218,28 +287,52 @@ FROHOFF_NATIVE="$(to_native "$FROHOFF")"
 Y4ER_NATIVE="$(to_native "$Y4ER")"
 
 printf 'yso=%s\n' "$FROHOFF_NATIVE" > "$CONFIG"
-OUT="$(run_bs yso --no-color --config "$CONFIG")"
+run_bs yso --no-color --config "$CONFIG"
 assert_contains "config file supplies a single library" "$OUT" "ysoserial-0.0.6"
 assert_contains "config file library is compatible" "$OUT" "PAYLOAD"
 
 printf 'yso=%s,%s\n' "$FROHOFF_NATIVE" "$Y4ER_NATIVE" > "$CONFIG"
-OUT="$(run_bs yso --no-color --config "$CONFIG")"
+run_bs yso --no-color --config "$CONFIG"
 assert_contains "config file accepts a comma separated list" "$OUT" "ysoserial-0.0.6"
 assert_contains "config file list includes the second library" "$OUT" "y4er ("
 
-OUT="$(run_bs serial 127.0.0.1 1 CommonsCollections8 id --no-color --config "$CONFIG")"
+run_bs serial 127.0.0.1 1 CommonsCollections8 id --no-color --config "$CONFIG"
 assert_contains "config list resolves a gadget only the second library has" "$OUT" "done. (y4er)"
+assert_rc "config list run reaches delivery" "$RC" 1
 
-echo "== 9. Java 8 class floor =="
+echo "== 9. generate never lets a Throwable escape =="
+
+# Both jars are built by the harness itself from source stubs: one throws an Error
+# from the static initialiser of the entry point, the other from the reflective call.
+# Either way generate() must RETURN a failure, never throw, because the resolver
+# cannot make a safe decision about a candidate whose failure it cannot observe.
+BOUNDARY_SRC="$ROOT/tests/fixtures"
+BOUNDARY_OUT="$BOUNDARY_SRC/out"
+
+if [[ -x "$BOUNDARY_SRC/mkfixtures.sh" ]]; then
+    bash "$BOUNDARY_SRC/mkfixtures.sh" >/dev/null 2>&1
+
+    # --release 8 keeps the probe runnable on every JDK the harness supports, and
+    # hides the "source value 8 is obsolete" warning that JDK 21 emits.
+    BS_JAR_NATIVE="$(to_native "$BS_JAR")"
+    BOUNDARY_NATIVE="$(to_native "$BOUNDARY_SRC")"
+
+    "$JAVAC_BIN" --release 8 -nowarn -cp "$BS_JAR_NATIVE" -d "$BOUNDARY_NATIVE"         "$BOUNDARY_NATIVE/BoundaryTest.java" >/dev/null 2>&1
+
+    for fixture in error-on-init error-on-invoke; do
+        OUT="$("$JAVA_BIN" -cp "$BS_JAR_NATIVE$CP_SEP$BOUNDARY_NATIVE" BoundaryTest             "$(to_native "$BOUNDARY_OUT/$fixture.jar")" 2>&1)"
+        assert_contains "$fixture returns instead of escaping" "$OUT" "RETURNED: success=false"
+        assert_not_contains "$fixture does not escape" "$OUT" "ESCAPED"
+    done
+
+else
+    echo "SKIP: boundary fixture builder not present at $BOUNDARY_SRC/mkfixtures.sh"
+fi
+
+echo "== 10. Java 8 class floor =="
 
 # javap ships with every JDK, so this works in the Temurin 8 image where python does not.
 # Assert the classes this change introduces, which is the part that can regress.
-JAVAP_BIN="javap"
-
-if [[ -n "${JAVA_HOME:-}" ]]; then
-    JAVAP_BIN="$JAVA_HOME/bin/javap"
-fi
-
 CLASSES=(
     eu.tneitzel.beanshooter.utils.YsoGenerationResult
     eu.tneitzel.beanshooter.utils.YsoIntegration
