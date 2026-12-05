@@ -41,9 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attack, so that a compatible library can still be used
 * Only retry payload generation with the next library when the previous one failed while
   constructing the payload; any other failure, including an `Error`, stops resolution because
-  shared process state may already be modified
+  shared process state may already be modified. The libraries wrap every construction failure
+  in `IllegalArgumentException("Failed to construct payload", cause)`, so that wrapper is
+  unwrapped before the decision is made and the reported reason is the real cause
 * Set the thread context class loader to the ysoserial class loader while a payload is
   generated, so forks that resolve helper classes through it work correctly
+* Print the configured index of each library in the inventory, which is the value
+  `--yso-prefer` accepts
 * Report the underlying cause when a ysoserial payload fails with an `InvocationTargetException`
 * Report every library that failed before the one that finally created the payload, instead of
   discarding the earlier reasons on a successful fallback

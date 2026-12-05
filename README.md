@@ -72,8 +72,8 @@ The ``yso`` action prints which payloads are provided by the configured librarie
 $ beanshooter yso --yso /opt/ysoserial-frohoff.jar --yso /opt/ysoserial-y4er.jar
 
 [+] Configured ysoserial libraries:
-[+] 	ysoserial-0.0.6 (2c9bddd6a1a4) /opt/ysoserial-frohoff.jar
-[+] 	y4er (da275420fa99)            /opt/ysoserial-y4er.jar
+[+] 	[0] ysoserial-0.0.6 (2c9bddd6a1a4) /opt/ysoserial-frohoff.jar
+[+] 	[1] y4er (da275420fa99)            /opt/ysoserial-y4er.jar
 [+]
 [+] PAYLOAD                                 ysoserial-0.0.6  y4er*
 [+] -------------------------------------------------------------------
@@ -81,6 +81,10 @@ $ beanshooter yso --yso /opt/ysoserial-frohoff.jar --yso /opt/ysoserial-y4er.jar
 [+] Ceylon                                  -                +
 [+] CommonsCollections8                     -                +
 ```
+
+The leading number is the index that `--yso-prefer` accepts. It always refers to the configured order shown
+here, not to the subset of libraries that can serve a particular gadget, so it does not shift when you ask for
+a gadget that only some libraries provide.
 
 The value in parentheses identifies the jar: the manifest version when the jar declares one, and otherwise a
 SHA-256 prefix of the file. None of the well known forks declares an `Implementation-Version`, and at least one
