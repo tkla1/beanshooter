@@ -52,6 +52,14 @@ public class MatrixServer
         String libs = System.getProperty("matrix.libs", "/opt/libs");
         String marker = System.getProperty("matrix.marker", "/markers");
         String tag = System.getProperty("matrix.tag", "matrix");
+        String host = resolveHost();
+
+        // The RMI and JMXMP stubs embed a host name that the client will dial. If the
+        // server advertises 127.0.0.1 the client connects to itself, which is exactly
+        // what happens when both ends are separate containers. Announcing the address
+        // this JVM is actually reachable on is the difference between a working matrix
+        // and 25 identical delivery failures.
+        System.setProperty("java.rmi.server.hostname", host);
 
         loadLibraries(new File(libs));
 
@@ -61,12 +69,12 @@ public class MatrixServer
         System.out.println("READY-TAG " + tag);
 
         if (port > 0) {
-            startRmi(port);
+            startRmi(port, host);
             System.out.println("READY-RMI " + port);
         }
 
         if (jmxmp > 0) {
-            startJmxmp(jmxmp);
+            startJmxmp(jmxmp, host);
             System.out.println("READY-JMXMP " + jmxmp);
         }
 
@@ -126,13 +134,13 @@ public class MatrixServer
         return path.length() > 200 ? path.substring(0, 200) + "..." : path;
     }
 
-    private static void startRmi(int port) throws Exception
+    private static void startRmi(int port, String host) throws Exception
     {
         java.rmi.registry.LocateRegistry.createRegistry(port);
 
         MBeanServer mbeanServer = ManagementFactory.getPlatformMBeanServer();
         JMXServiceURL url = new JMXServiceURL(
-                "service:jmx:rmi:///jndi/rmi://127.0.0.1:" + port + "/jmxrmi");
+                "service:jmx:rmi:///jndi/rmi://" + host + ":" + port + "/jmxrmi");
 
         JMXConnectorServer server = JMXConnectorServerFactory.newJMXConnectorServer(
                 url, new HashMap<String, Object>(), mbeanServer);
@@ -140,15 +148,29 @@ public class MatrixServer
         connectors.add(server);
     }
 
-    private static void startJmxmp(int port) throws Exception
+    private static void startJmxmp(int port, String host) throws Exception
     {
         MBeanServer mbeanServer = ManagementFactory.getPlatformMBeanServer();
-        JMXServiceURL url = new JMXServiceURL("service:jmx:jmxmp://127.0.0.1:" + port);
+        JMXServiceURL url = new JMXServiceURL("service:jmx:jmxmp://" + host + ":" + port);
 
         JMXConnectorServer server = JMXConnectorServerFactory.newJMXConnectorServer(
                 url, new HashMap<String, Object>(), mbeanServer);
         server.start();
         connectors.add(server);
+    }
+
+    /**
+     * Returns the address this JVM can be reached on by another container. An explicit
+     * matrix.host wins, which is what the matrix driver passes so the advertised URL
+     * does not depend on name resolution inside the container.
+     */
+    private static String resolveHost()
+    {
+        String explicit = System.getProperty("matrix.host", "");
+        if (!explicit.isEmpty()) {
+            return explicit;
+        }
+        return java.net.InetAddress.getLoopbackAddress().getHostAddress();
     }
 
     /**
